@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Image Data Saver - 상세 설정</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="page">
+    <header class="header">
+      <img src="../icons/icon-48.png" alt="" class="logo">
+      <div>
+        <h1>Image Data Saver 설정</h1>
+        <p class="desc">썸네일은 유지하고 큰 이미지만 차단하며, 불러온 이미지를 로컬 캐시로 재사용합니다.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>1. 썸네일 허용 및 용량 차단 기준</h2>
+
+      <label class="field">
+        <span class="field-title">자동 허용 최대 이미지 크기 (KB)</span>
+        <span class="field-hint">
+          응답 헤더(Content-Length) 기준 이 크기 이하의 이미지는 썸네일/아이콘으로 간주해 바로 표시합니다.
+          <strong>0</strong>으로 설정하면 모든 이미지를 차단합니다. (권장: 50 KB)
+        </span>
+        <div class="inline-input">
+          <input type="number" id="maxAllowedSizeKB" min="0" max="51200" step="10">
+          <span class="unit">KB</span>
+        </div>
+      </label>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="blockUnknownSize">
+        <span>
+          <strong>크기 미확인(Content-Length 없음) 이미지 차단</strong>
+          <small>서버가 파일 크기를 미리 알려주지 않는 이미지도 기본 차단합니다.</small>
+        </span>
+      </label>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="allowThumbnailPatterns">
+        <span>
+          <strong>썸네일 URL 패턴 자동 허용</strong>
+          <small>아래 패턴이 포함된 URL(예: aagag.com의 <code>/mini/</code>)은 크기를 확인하지 않고 바로 허용합니다.</small>
+        </span>
+      </label>
+
+      <label class="field">
+        <div class="field-header">
+          <span class="field-title">썸네일 허용 URL 패턴 (한 줄에 하나씩)</span>
+          <button type="button" class="btn btn-sm" id="resetPatternsBtn">기본값 복원</button>
+        </div>
+        <span class="field-hint">일반 문자열(부분 일치) 또는 <code>re:정규식</code> 형식을 지원합니다.</span>
+        <textarea id="thumbnailPatterns" rows="7" spellcheck="false"></textarea>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>2. 예외 사이트 (화이트리스트)</h2>
+      <p class="field-hint">등록된 도메인(하위 도메인 포함)에서는 이미지를 차단하지 않습니다.</p>
+
+      <div class="add-row">
+        <input type="text" id="newHostInput" placeholder="예: maps.google.com 또는 aagag.com">
+        <button type="button" class="btn btn-primary" id="addHostBtn">추가</button>
+      </div>
+
+      <ul class="host-list" id="hostList"></ul>
+    </section>
+
+    <section class="card">
+      <h2>3. 로컬 캐시 (IndexedDB) &amp; 폴백 허용 목록</h2>
+
+      <div class="grid-2">
+        <label class="field">
+          <span class="field-title">최대 캐시 개수</span>
+          <input type="number" id="cacheMaxItems" min="10" max="5000" step="10">
+        </label>
+        <label class="field">
+          <span class="field-title">최대 캐시 용량 (MB)</span>
+          <input type="number" id="cacheMaxMB" min="5" max="2048" step="10">
+        </label>
+      </div>
+
+      <div class="stats-bar">
+        <span id="cacheStatsText">캐시: 0개 · 0 B</span>
+        <button type="button" class="btn btn-danger" id="clearCacheBtn">이미지 캐시 비우기</button>
+      </div>
+
+      <div class="stats-bar">
+        <span id="fallbackStatsText">CSP 폴백 허용 URL: 0개</span>
+        <button type="button" class="btn btn-sm" id="clearFallbackBtn">폴백 목록 초기화</button>
+      </div>
+    </section>
+
+    <div class="save-bar">
+      <button type="button" class="btn btn-primary btn-lg" id="saveBtn">설정 저장</button>
+      <span class="toast" id="toast" role="status" aria-live="polite"></span>
+    </div>
+  </main>
+
+  <script src="../lib/settings.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

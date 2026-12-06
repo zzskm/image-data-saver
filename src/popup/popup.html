@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Image Data Saver</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="../icons/icon-48.png" alt="" class="brand-icon">
+        <div>
+          <h1>Image Data Saver</h1>
+          <p class="subtitle" id="statusText">큰 이미지만 차단 중</p>
+        </div>
+      </div>
+      <label class="switch" aria-label="확장프로그램 활성화">
+        <input type="checkbox" id="toggleEnabled">
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="card" id="siteCard">
+      <div class="row-between">
+        <div>
+          <div class="label">현재 사이트</div>
+          <div class="host" id="currentHost">-</div>
+        </div>
+        <span class="badge" id="blockedCountBadge">차단 0</span>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn btn-secondary" id="toggleWhitelistBtn" disabled>
+          이 사이트 예외 허용
+        </button>
+        <button type="button" class="btn btn-primary" id="loadAllBtn" disabled>
+          이 페이지 이미지 모두 보기
+        </button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row-between">
+        <span class="label">썸네일 자동 허용 기준</span>
+        <span class="value" id="thresholdValue">50 KB 이하</span>
+      </div>
+      <p class="hint">기준 이하의 작은 썸네일·아이콘은 차단하지 않습니다.</p>
+      <div class="chips" id="thresholdChips">
+        <button type="button" class="chip" data-kb="0">전체 차단</button>
+        <button type="button" class="chip" data-kb="30">30 KB</button>
+        <button type="button" class="chip" data-kb="50">50 KB</button>
+        <button type="button" class="chip" data-kb="100">100 KB</button>
+        <button type="button" class="chip" data-kb="200">200 KB</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row-between">
+        <div>
+          <div class="label">로컬 이미지 캐시</div>
+          <div class="cache-meta" id="cacheMeta">0개 · 0 B</div>
+        </div>
+        <button type="button" class="btn btn-danger-outline" id="clearCacheBtn">
+          캐시 비우기
+        </button>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <button type="button" class="btn btn-link" id="openOptionsBtn">
+        상세 설정 (URL 패턴 · 예외 사이트 · 캐시 한도)
+      </button>
+    </footer>
+  </main>
+
+  <script src="../lib/settings.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

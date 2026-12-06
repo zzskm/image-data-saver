@@ -1,0 +1,62 @@
+{
+  "manifest_version": 2,
+  "name": "Image Data Saver",
+  "version": "1.0.0",
+  "description": "썸네일은 그대로 표시하고 큰 이미지만 차단한 뒤, 탭할 때 불러와 로컬 캐시로 재사용하는 Firefox / Firefox for Android 확장프로그램입니다.",
+  "homepage_url": "https://github.com/zzskm/image-data-saver",
+  "icons": {
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "storage",
+    "unlimitedStorage",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": [
+      "lib/settings.js",
+      "lib/filter.js",
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "lib/settings.js",
+        "lib/filter.js",
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "browser_action": {
+    "default_title": "Image Data Saver",
+    "default_icon": {
+      "48": "icons/icon-48.png",
+      "96": "icons/icon-96.png"
+    },
+    "default_popup": "popup/popup.html"
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "image-data-saver@zzskm.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  }
+}
