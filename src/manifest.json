@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Image Data Saver",
   "version": "1.0.0",
-  "description": "썸네일은 그대로 표시하고 큰 이미지만 차단한 뒤, 탭할 때 불러와 로컬 캐시로 재사용하는 Firefox / Firefox for Android 확장프로그램입니다.",
+  "description": "Save mobile data by keeping small thumbnails while blocking large images until tapped, with local IndexedDB caching for instant reuse.",
   "homepage_url": "https://github.com/zzskm/image-data-saver",
   "icons": {
     "48": "icons/icon-48.png",
