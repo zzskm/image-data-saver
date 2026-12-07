@@ -1,8 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="#2f5678"/>
-  <rect x="28" y="34" width="66" height="54" rx="10" fill="none" stroke="#ffffff" stroke-width="6.5"/>
-  <circle cx="46" cy="51" r="6.5" fill="#ffffff"/>
-  <path d="M35 80 L50 64 L59 73 L74 53 L87 80 Z" fill="#ffffff"/>
-  <circle cx="92" cy="88" r="20" fill="#2c8c84" stroke="#ffffff" stroke-width="5.5"/>
-  <path d="M92 78 V97 M84.5 90 L92 97.5 L99.5 90" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="10" y="18" width="90" height="72" rx="11" fill="#e9f4fc" stroke="#4f7193" stroke-width="6.5"/>
+  <circle cx="40" cy="43" r="10.5" fill="#f1b94e"/>
+  <path d="M13 87 L36 65 Q41 60 46 65 L52 70 L70 50 Q75 45 80 51 L97 73 V87 Z" fill="#5b7f9d"/>
+  <!-- White cutout separator behind feather -->
+  <path d="M58 110 C64 98 67 81 80 68 C94 54 109 48 116 52 C121 56 116 74 103 89 C91 102 77 104 68 102 L61 113 Z" fill="#ffffff" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+  <!-- Feather upper half (light mint) -->
+  <path d="M67 99 C65 86 71 73 82 63 L85 71 L89 58 C99 50 110 47 115 51 L67 99 Z" fill="#6bc9bd"/>
+  <!-- Feather lower half (calm teal) -->
+  <path d="M115 51 C119 56 115 71 105 83 L98 81 L101 88 C90 99 77 103 67 99 L115 51 Z" fill="#2ea091"/>
+  <!-- Central quill & stem -->
+  <path d="M60 110 C68 97 86 78 112 54" fill="none" stroke="#e9f9f6" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M59 111 L67 99" fill="none" stroke="#6bc9bd" stroke-width="3.6" stroke-linecap="round"/>
 </svg>
