@@ -1,18 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <g transform="rotate(-7 54 64)">
-    <rect x="14" y="28" width="84" height="72" rx="12" fill="#4f74b2"/>
-    <rect x="21" y="35" width="70" height="50" rx="6" fill="#ffffff"/>
-    <rect x="25" y="39" width="62" height="42" rx="4" fill="#eef6fb"/>
-    <circle cx="52" cy="52" r="7.5" fill="#fcc74f"/>
-    <path d="M25 81 L42 61 L55 74 L68 53 L87 81 Z" fill="#52cfa6"/>
-    <path d="M25 81 L42 61 L52 72 L45 81 Z" fill="#46bd98"/>
-  </g>
-  <!-- Sparkles & bubbles -->
-  <path d="M104 16 L106.5 22.5 L113 25 L106.5 27.5 L104 34 L101.5 27.5 L95 25 L101.5 22.5 Z" fill="#f77f86"/>
-  <path d="M90 15 L91.2 18.2 L94.5 19.5 L91.2 20.8 L90 24 L88.8 20.8 L85.5 19.5 L88.8 18.2 Z" fill="#f77f86"/>
-  <circle cx="106" cy="40" r="3.5" fill="#9bcdf6"/>
-  <circle cx="114" cy="34" r="2.2" fill="#9bcdf6"/>
-  <!-- Green lightning badge -->
-  <circle cx="92" cy="92" r="26" fill="#0ea771" stroke="#ffffff" stroke-width="5"/>
-  <path d="M95 76 L83 94 H92 L89 108 L101 90 H92 Z" fill="#ffffff"/>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="#2f5678"/>
+  <rect x="28" y="34" width="66" height="54" rx="10" fill="none" stroke="#ffffff" stroke-width="6.5"/>
+  <circle cx="46" cy="51" r="6.5" fill="#ffffff"/>
+  <path d="M35 80 L50 64 L59 73 L74 53 L87 80 Z" fill="#ffffff"/>
+  <circle cx="92" cy="88" r="20" fill="#2c8c84" stroke="#ffffff" stroke-width="5.5"/>
+  <path d="M92 78 V97 M84.5 90 L92 97.5 L99.5 90" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
