@@ -2,10 +2,15 @@
   "use strict";
 
   const {
+    SETTINGS_KEY,
     DEFAULT_THUMBNAIL_PATTERNS,
     sanitizeHost,
+    normalizeHosts,
     formatBytes
   } = globalThis.CTLSettings;
+  const { t, applyI18n } = globalThis.CTLI18n;
+
+  applyI18n(document);
 
   const maxAllowedSizeKBEl = document.getElementById("maxAllowedSizeKB");
   const blockUnknownSizeEl = document.getElementById("blockUnknownSize");
@@ -35,6 +40,20 @@
     }, 2500);
   }
 
+  async function persistWhitelistNow() {
+    const res = await browser.runtime.sendMessage({
+      type: "UPDATE_SETTINGS",
+      patch: { whitelistedHosts }
+    });
+    if (res && res.ok && res.settings) {
+      whitelistedHosts = Array.isArray(res.settings.whitelistedHosts)
+        ? res.settings.whitelistedHosts.slice()
+        : [];
+      renderHostList();
+      showToast(t("toastHostUpdated"));
+    }
+  }
+
   function renderHostList() {
     while (hostListEl.firstChild) {
       hostListEl.removeChild(hostListEl.firstChild);
@@ -43,7 +62,7 @@
     if (whitelistedHosts.length === 0) {
       const li = document.createElement("li");
       li.className = "host-empty";
-      li.textContent = "등록된 예외 사이트가 없습니다.";
+      li.textContent = t("optionsHostEmpty");
       hostListEl.appendChild(li);
       return;
     }
@@ -58,10 +77,11 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn btn-sm btn-danger";
-      btn.textContent = "삭제";
-      btn.addEventListener("click", () => {
+      btn.textContent = t("optionsDeleteHost");
+      btn.addEventListener("click", async () => {
         whitelistedHosts = whitelistedHosts.filter((h) => h !== host);
         renderHostList();
+        await persistWhitelistNow();
       });
 
       li.appendChild(span);
@@ -74,8 +94,10 @@
     const count = cacheStats ? cacheStats.count : 0;
     const sizeLabel =
       cacheStats && cacheStats.totalBytes > 0 ? formatBytes(cacheStats.totalBytes) : "0 B";
-    cacheStatsText.textContent = `캐시: ${count}개 · ${sizeLabel}`;
-    fallbackStatsText.textContent = `CSP 폴백 허용 URL: ${fallbackUrlCount || 0}개`;
+    cacheStatsText.textContent = t("optionsCacheStats", [count, sizeLabel]);
+    if (typeof fallbackUrlCount === "number") {
+      fallbackStatsText.textContent = t("optionsFallbackStats", [fallbackUrlCount]);
+    }
   }
 
   async function loadOptions() {
@@ -95,20 +117,24 @@
     renderStats(status.cacheStats, status.fallbackUrlCount);
   }
 
-  function addHostFromInput() {
+  async function addHostFromInput() {
     const host = sanitizeHost(newHostInput.value);
     if (!host) {
-      showToast("올바른 도메인을 입력해 주세요.");
+      showToast(t("toastInvalidHost"));
       return;
     }
+    newHostInput.value = "";
     if (!whitelistedHosts.includes(host)) {
       whitelistedHosts.push(host);
       renderHostList();
+      await persistWhitelistNow();
     }
-    newHostInput.value = "";
   }
 
-  addHostBtn.addEventListener("click", addHostFromInput);
+  addHostBtn.addEventListener("click", () => {
+    addHostFromInput();
+  });
+
   newHostInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -118,7 +144,7 @@
 
   resetPatternsBtn.addEventListener("click", () => {
     thumbnailPatternsEl.value = DEFAULT_THUMBNAIL_PATTERNS.join("\n");
-    showToast("기본 패턴을 불러왔습니다. '설정 저장'을 눌러 적용하세요.");
+    showToast(t("toastPatternsReset"));
   });
 
   clearCacheBtn.addEventListener("click", async () => {
@@ -126,7 +152,7 @@
     if (res && res.ok) {
       const status = await browser.runtime.sendMessage({ type: "GET_STATUS" });
       renderStats(res.cacheStats, status ? status.fallbackUrlCount : 0);
-      showToast("이미지 캐시를 비웠습니다.");
+      showToast(t("toastCacheCleared"));
     }
   });
 
@@ -135,7 +161,7 @@
     if (res && res.ok) {
       const status = await browser.runtime.sendMessage({ type: "GET_STATUS" });
       renderStats(status ? status.cacheStats : null, 0);
-      showToast("폴백 허용 목록을 초기화했습니다.");
+      showToast(t("toastFallbackCleared"));
     }
   });
 
@@ -159,11 +185,22 @@
     });
 
     if (res && res.ok) {
-      renderStats(res.cacheStats, null);
       await loadOptions();
-      showToast("설정이 저장되었습니다.");
+      showToast(t("toastSaved"));
     }
   });
+
+  // Keep whitelist in sync if modified from Popup while Options tab is open.
+  if (browser.storage && browser.storage.onChanged) {
+    browser.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes[SETTINGS_KEY] || !changes[SETTINGS_KEY].newValue) return;
+      const next = changes[SETTINGS_KEY].newValue;
+      if (Array.isArray(next.whitelistedHosts)) {
+        whitelistedHosts = normalizeHosts(next.whitelistedHosts);
+        renderHostList();
+      }
+    });
+  }
 
   loadOptions();
 })();

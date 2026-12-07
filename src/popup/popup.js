@@ -2,6 +2,9 @@
   "use strict";
 
   const { extractHostname, formatBytes } = globalThis.CTLSettings;
+  const { t, applyI18n } = globalThis.CTLI18n;
+
+  applyI18n(document);
 
   const toggleEnabled = document.getElementById("toggleEnabled");
   const statusText = document.getElementById("statusText");
@@ -17,37 +20,37 @@
 
   let activeTabId = -1;
   let activeHost = "";
-  let currentStatus = null;
 
   function renderStatus(status) {
-    currentStatus = status;
     const { settings, cacheStats, tabHost, tabWhitelisted, tabBlockedCount } = status;
 
     toggleEnabled.checked = Boolean(settings.enabled);
     if (!settings.enabled) {
-      statusText.textContent = "일시 중지됨 (모든 이미지 허용)";
+      statusText.textContent = t("statusPaused");
     } else if (tabWhitelisted) {
-      statusText.textContent = "이 사이트는 예외 허용 중";
+      statusText.textContent = t("statusSiteWhitelisted");
     } else if (settings.maxAllowedSizeKB === 0) {
-      statusText.textContent = "모든 이미지 차단 중";
+      statusText.textContent = t("statusBlockingAll");
     } else {
-      statusText.textContent = `${settings.maxAllowedSizeKB} KB 초과 이미지만 차단 중`;
+      statusText.textContent = t("statusBlockingOverKB", [settings.maxAllowedSizeKB]);
     }
 
     activeHost = tabHost || "";
-    currentHostEl.textContent = activeHost || "웹 페이지 아님";
-    blockedCountBadge.textContent = `차단 ${tabBlockedCount || 0}`;
+    currentHostEl.textContent = activeHost || t("popupNotWebPage");
+    blockedCountBadge.textContent = t("popupBlockedBadge", [tabBlockedCount || 0]);
 
     toggleWhitelistBtn.disabled = !activeHost;
     toggleWhitelistBtn.classList.toggle("active", Boolean(tabWhitelisted));
     toggleWhitelistBtn.textContent = tabWhitelisted
-      ? "예외 해제 (이 사이트 다시 차단)"
-      : "이 사이트 예외 허용";
+      ? t("popupWhitelistRemove")
+      : t("popupWhitelistAdd");
 
     loadAllBtn.disabled = activeTabId < 0 || !activeHost;
 
     thresholdValue.textContent =
-      settings.maxAllowedSizeKB === 0 ? "모두 차단" : `${settings.maxAllowedSizeKB} KB 이하 허용`;
+      settings.maxAllowedSizeKB === 0
+        ? t("popupThresholdAllBlocked")
+        : t("popupThresholdUpToKB", [settings.maxAllowedSizeKB]);
 
     thresholdChips.forEach((chip) => {
       const kb = Number(chip.dataset.kb);
@@ -55,8 +58,9 @@
     });
 
     const count = cacheStats ? cacheStats.count : 0;
-    const sizeLabel = cacheStats && cacheStats.totalBytes > 0 ? formatBytes(cacheStats.totalBytes) : "0 B";
-    cacheMeta.textContent = `${count}개 · ${sizeLabel}`;
+    const sizeLabel =
+      cacheStats && cacheStats.totalBytes > 0 ? formatBytes(cacheStats.totalBytes) : "0 B";
+    cacheMeta.textContent = t("popupCacheMeta", [count, sizeLabel]);
   }
 
   async function refresh() {
@@ -73,7 +77,7 @@
       });
       if (status) renderStatus(status);
     } catch (_) {
-      statusText.textContent = "상태를 불러올 수 없습니다.";
+      statusText.textContent = t("statusUnavailable");
     }
   }
 
@@ -100,17 +104,17 @@
   loadAllBtn.addEventListener("click", async () => {
     if (activeTabId < 0) return;
     loadAllBtn.disabled = true;
-    const origText = loadAllBtn.textContent;
-    loadAllBtn.textContent = "이미지 불러오는 중...";
+    loadAllBtn.textContent = t("popupLoadingAll");
     try {
       const res = await browser.tabs.sendMessage(activeTabId, { type: "LOAD_ALL_IMAGES" });
       const count = res && typeof res.count === "number" ? res.count : 0;
-      loadAllBtn.textContent = count > 0 ? `${count}개 이미지 로드 완료` : "차단된 이미지 없음";
+      loadAllBtn.textContent =
+        count > 0 ? t("popupLoadedCount", [count]) : t("popupLoadedNone");
     } catch (_) {
-      loadAllBtn.textContent = "페이지를 새로고침 후 다시 시도하세요";
+      loadAllBtn.textContent = t("popupReloadToRetry");
     }
     setTimeout(async () => {
-      loadAllBtn.textContent = origText;
+      loadAllBtn.textContent = t("popupLoadAll");
       await refresh();
     }, 1200);
   });

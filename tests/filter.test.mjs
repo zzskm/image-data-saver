@@ -1,10 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CTLSettings = require("../src/lib/settings.js");
 const CTLFilter = require("../src/lib/filter.js");
+const CTLI18n = require("../src/lib/i18n.js");
 
 test("aagag.com mobile thumbnail (/mini/, ~2.9 KB) is allowed without blocking", () => {
   const settings = CTLSettings.normalizeSettings(CTLSettings.DEFAULT_SETTINGS);
@@ -117,14 +122,14 @@ test("CSP fallback allowed URL bypasses both stages", () => {
   assert.equal(before.reason, "allowed_fallback");
 });
 
-test("maxAllowedSizeKB = 0 blocks immediately at onBeforeRequest unless thumbnail pattern matches", () => {
+test("maxAllowedSizeKB = 0 blocks ALL images immediately even if thumbnail pattern matches", () => {
   const settings = CTLSettings.normalizeSettings({
     maxAllowedSizeKB: 0,
-    allowThumbnailPatterns: false
+    allowThumbnailPatterns: true
   });
   const before = CTLFilter.decideOnBeforeRequest({
-    url: "https://example.com/small.png",
-    pageHost: "example.com",
+    url: "https://i.aagag.com/mini/Jj2nc.jpg",
+    pageHost: "aagag.com",
     settings,
     cachedUrls: new Set(),
     allowedFallbackUrls: new Set(),
@@ -134,7 +139,35 @@ test("maxAllowedSizeKB = 0 blocks immediately at onBeforeRequest unless thumbnai
   assert.equal(before.reason, "block_all");
 });
 
-test("whitelisted host (including subdomains) allows all images", () => {
+test("default thumbnail patterns avoid false positives on /iconic- or /avatar- filenames", () => {
+  const patterns = CTLSettings.DEFAULT_THUMBNAIL_PATTERNS;
+  assert.equal(
+    CTLFilter.matchesThumbnailPattern("https://cdn.example.com/iconic-scene-4k.jpg", patterns),
+    false
+  );
+  assert.equal(
+    CTLFilter.matchesThumbnailPattern("https://cdn.example.com/avatar-movie-poster.jpg", patterns),
+    false
+  );
+  assert.equal(
+    CTLFilter.matchesThumbnailPattern("https://cdn.example.com/emoji-wallpaper.png", patterns),
+    false
+  );
+  assert.equal(
+    CTLFilter.matchesThumbnailPattern("https://cdn.example.com/icons/menu.png", patterns),
+    true
+  );
+  assert.equal(
+    CTLFilter.matchesThumbnailPattern("https://cdn.example.com/avatar/u123.jpg", patterns),
+    true
+  );
+  assert.equal(
+    CTLFilter.matchesThumbnailPattern("https://cdn.example.com/photo_thumb.webp", patterns),
+    true
+  );
+});
+
+test("whitelisted host (including subdomains and iframe ancestors) allows all images", () => {
   const settings = CTLSettings.normalizeSettings({
     whitelistedHosts: ["aagag.com"]
   });
@@ -142,9 +175,19 @@ test("whitelisted host (including subdomains) allows all images", () => {
   assert.equal(CTLSettings.isHostWhitelisted("m.aagag.com", settings.whitelistedHosts), true);
   assert.equal(CTLSettings.isHostWhitelisted("notaagag.com", settings.whitelistedHosts), false);
 
+  const pageHost = CTLFilter.resolvePageHost({
+    url: "https://cdn.embed.example/heavy.jpg",
+    documentUrl: "https://embed.example/frame.html",
+    frameAncestors: [
+      { url: "https://sub.embed.example/inner.html", frameId: 2 },
+      { url: "https://m.aagag.com/issue/?idx=1", frameId: 0 }
+    ]
+  });
+  assert.equal(pageHost, "m.aagag.com");
+
   const before = CTLFilter.decideOnBeforeRequest({
     url: "https://i.aagag.com/o/L9Rik.jpg",
-    pageHost: "m.aagag.com",
+    pageHost,
     settings,
     cachedUrls: new Set(),
     allowedFallbackUrls: new Set(),
@@ -152,6 +195,16 @@ test("whitelisted host (including subdomains) allows all images", () => {
   });
   assert.equal(before.action, "allow");
   assert.equal(before.reason, "whitelisted_host");
+});
+
+test("sanitizeHost normalizes ports, wildcards, URLs, and rejects invalid inputs", () => {
+  assert.equal(CTLSettings.sanitizeHost("https://M.AAGAG.com:8443/issue/?idx=1"), "m.aagag.com");
+  assert.equal(CTLSettings.sanitizeHost("*.maps.google.com"), "maps.google.com");
+  assert.equal(CTLSettings.sanitizeHost("example.com:8080/path"), "example.com");
+  assert.equal(CTLSettings.sanitizeHost("localhost:3000"), "localhost");
+  assert.equal(CTLSettings.sanitizeHost("not a domain!!!"), "");
+  assert.equal(CTLSettings.sanitizeHost("javascript:alert(1)"), "");
+  assert.equal(CTLSettings.sanitizeHost("*"), "");
 });
 
 test("non-2xx responses (404 / 302) are not treated as blocked by extension", () => {
@@ -186,4 +239,17 @@ test("formatBytes formats B, KB, and MB cleanly", () => {
   assert.equal(CTLSettings.formatBytes(2924), "2.9 KB");
   assert.equal(CTLSettings.formatBytes(171390), "167 KB");
   assert.equal(CTLSettings.formatBytes(2.5 * 1024 * 1024), "2.5 MB");
+});
+
+test("all _locales (en, ko, ja) define identical message keys and i18n fallback works", () => {
+  const localesDir = path.resolve(__dirname, "..", "src", "_locales");
+  const en = JSON.parse(fs.readFileSync(path.join(localesDir, "en", "messages.json"), "utf8"));
+  const ko = JSON.parse(fs.readFileSync(path.join(localesDir, "ko", "messages.json"), "utf8"));
+  const ja = JSON.parse(fs.readFileSync(path.join(localesDir, "ja", "messages.json"), "utf8"));
+
+  const enKeys = Object.keys(en).sort();
+  assert.deepEqual(Object.keys(ko).sort(), enKeys);
+  assert.deepEqual(Object.keys(ja).sort(), enKeys);
+
+  assert.equal(CTLI18n.t("placeholderTapWithSize", ["167 KB"]), "🖼 Tap to view image (167 KB)");
 });

@@ -10,17 +10,18 @@ Keep small thumbnails visible, block heavy images until tapped, and reuse loaded
 - **Thumbnails stay, heavy images wait** — Checks `Content-Length` before downloading image bodies. Small thumbnails and icons (default `≤ 50 KB`) load normally; larger images show a clickable placeholder with file size.
 - **Tap to load & cache locally** — Tapped images are stored in an on-device IndexedDB LRU cache (configurable count & MB limit) and restored with zero network traffic on revisit.
 - **Flexible controls** — Global ON/OFF, per-site whitelist, one-tap "Load all on page", quick KB presets (`0 / 30 / 50 / 100 / 200 KB` or custom), and editable thumbnail URL patterns (`/mini/`, `/thumb/`, etc.).
-- **Safe site compatibility** — Supports `<picture>` / `srcset`, prevents link navigation when tapping blocked images, preserves site 404 fallbacks, and falls back to direct loading on strict CSP sites without modifying security headers.
+- **Safe site compatibility** — Supports `<picture>` / `srcset` (`imageset`), redirect chains, and strict CSP fallback without modifying security headers; prevents link navigation when tapping blocked images; preserves site 404 fallbacks.
+- **Localized UI** — Built-in English, Korean (`ko`), and Japanese (`ja`) support.
 
 ## Privacy & Permissions
 
-- **100% local** — No analytics, tracking, or external servers (`data_collection_permissions: none`).
+- **100% local & Private Browsing safe** — No analytics, tracking, or external servers (`data_collection_permissions: none`). Images viewed in Private Windows are never written to persistent storage.
 - **`webRequest` / `webRequestBlocking` / `<all_urls>`** — Inspect image `Content-Length`, cancel heavy or cached images, and send the page `Referer` when fetching tapped images.
 - **`storage` / `unlimitedStorage`** — Store settings and local IndexedDB image cache on your device.
 
 ## Notes
 
-- Targets `<img>` and image requests (`types: ["image"]`); animated GIFs served as HTML5 `<video>` are not blocked.
+- Targets `<img>` and responsive image requests (`types: ["image", "imageset"]`); animated GIFs served as HTML5 `<video>` are not blocked.
 - Large CSS `background-image` assets above the threshold are blocked to save data; use the site whitelist if a site depends on them.
 
 ## Development

@@ -65,6 +65,11 @@
 
   function resolvePageHost(details) {
     if (!settingsLib || !details) return "";
+    if (Array.isArray(details.frameAncestors) && details.frameAncestors.length > 0) {
+      const topAncestor = details.frameAncestors[details.frameAncestors.length - 1];
+      const topHost = topAncestor && settingsLib.extractHostname(topAncestor.url);
+      if (topHost) return topHost;
+    }
     // documentUrl is the frame URL; originUrl is the initiating page/script URL.
     return (
       settingsLib.extractHostname(details.documentUrl) ||
@@ -105,16 +110,16 @@
     if (cachedUrls && cachedUrls.has(url)) {
       return { action: "cancel", reason: "cached" };
     }
-    // Thumbnail URL pattern bypass (only when threshold > 0 or explicitly enabled).
+    // If threshold is 0 KB (block everything), cancel right here at onBeforeRequest (0 bytes).
+    if (settings.maxAllowedSizeKB === 0) {
+      return { action: "cancel", reason: "block_all" };
+    }
+    // Thumbnail URL pattern bypass (active when threshold > 0 KB).
     if (
       settings.allowThumbnailPatterns &&
       matchesThumbnailPattern(url, settings.thumbnailPatterns)
     ) {
       return { action: "allow", reason: "thumbnail_pattern" };
-    }
-    // If threshold is 0 KB (block everything), cancel right here at onBeforeRequest (0 bytes).
-    if (settings.maxAllowedSizeKB === 0) {
-      return { action: "cancel", reason: "block_all" };
     }
     // Otherwise defer to onHeadersReceived so we can inspect Content-Length
     // and let thumbnails / icons pass through while canceling large images before body download.

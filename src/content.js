@@ -1,10 +1,18 @@
 (function () {
   "use strict";
 
-  const { formatBytes } = globalThis.CTLSettings;
+  const {
+    SETTINGS_KEY,
+    normalizeSettings,
+    extractHostname,
+    isHostWhitelisted,
+    formatBytes
+  } = globalThis.CTLSettings;
   const { parseSrcsetUrls } = globalThis.CTLFilter;
+  const { t } = globalThis.CTLI18n;
 
   const BLOCKED_ATTR = "data-ctl-blocked";
+  const COMPACT_ATTR = "data-ctl-compact";
   const LOADING_ATTR = "data-ctl-loading";
   const BYPASS_ERROR_ATTR = "data-ctl-bypass-error";
   const FALLBACK_ATTR = "data-ctl-fallback";
@@ -16,7 +24,9 @@
   const STYLE_ID = "ctl-click-to-load-style";
 
   let pageActive = true;
+  let pageHost = extractHostname(document.location ? document.location.href : "");
   const createdObjectUrls = new Set();
+  const imgObjectUrlMap = new WeakMap();
   const inFlightChecks = new WeakSet();
 
   function injectStyles() {
@@ -30,6 +40,7 @@
       img[${BLOCKED_ATTR}="true"] {
         min-width: 96px !important;
         min-height: 64px !important;
+        max-width: 100% !important;
         padding: 10px 12px !important;
         background-color: #f1f3f5 !important;
         border: 2px dashed #868e96 !important;
@@ -44,7 +55,17 @@
         text-align: center !important;
         display: inline-block !important;
         vertical-align: middle !important;
+        overflow-wrap: anywhere !important;
         -webkit-tap-highlight-color: rgba(37, 99, 235, 0.2) !important;
+      }
+      img[${BLOCKED_ATTR}="true"][${COMPACT_ATTR}="true"] {
+        min-width: 28px !important;
+        min-height: 28px !important;
+        padding: 2px 4px !important;
+        border-width: 1.5px !important;
+        border-radius: 6px !important;
+        font-size: 11px !important;
+        line-height: 1.2 !important;
       }
       img[${BLOCKED_ATTR}="true"][${LOADING_ATTR}="true"] {
         opacity: 0.7 !important;
@@ -66,6 +87,36 @@
       }
     `;
     target.appendChild(style);
+  }
+
+  function revokeImageObjectUrl(img) {
+    if (!img) return;
+    const prev = imgObjectUrlMap.get(img);
+    if (!prev) return;
+    imgObjectUrlMap.delete(img);
+    createdObjectUrls.delete(prev);
+    try {
+      URL.revokeObjectURL(prev);
+    } catch (_) {}
+  }
+
+  function isCompactImage(img) {
+    const parsePx = (val) => {
+      if (!val) return null;
+      const trimmed = String(val).trim();
+      if (trimmed.endsWith("%")) return null;
+      const n = parseFloat(trimmed);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+
+    const attrW = parsePx(img.getAttribute("width"));
+    const attrH = parsePx(img.getAttribute("height"));
+    const styleW = img.style ? parsePx(img.style.width) : null;
+    const styleH = img.style ? parsePx(img.style.height) : null;
+
+    const w = styleW ?? attrW;
+    const h = styleH ?? attrH;
+    return (w !== null && w <= 64) || (h !== null && h <= 64);
   }
 
   function resolveHttpUrl(raw) {
@@ -92,14 +143,24 @@
       }
     };
 
-    if (img.dataset && img.dataset.ctlUrl) add(img.dataset.ctlUrl);
+    const isCurrentlyBlocked = img.getAttribute(BLOCKED_ATTR) === "true";
+
+    // Only prioritize ctlUrl when the element is actively in a blocked placeholder state.
+    // Otherwise (e.g. SPA recycling an <img> with a new src), prefer live currentSrc/src.
+    if (isCurrentlyBlocked && img.dataset && img.dataset.ctlUrl) {
+      add(img.dataset.ctlUrl);
+    }
+
     add(img.currentSrc);
     add(img.getAttribute("src"));
 
-    const origSrc = img.getAttribute(ORIG_SRC_ATTR);
-    if (origSrc) add(origSrc);
+    if (isCurrentlyBlocked) {
+      const origSrc = img.getAttribute(ORIG_SRC_ATTR);
+      if (origSrc) add(origSrc);
+    }
 
-    const srcset = img.getAttribute("srcset") || img.getAttribute(ORIG_SRCSET_ATTR);
+    const srcset =
+      img.getAttribute("srcset") || (isCurrentlyBlocked ? img.getAttribute(ORIG_SRCSET_ATTR) : "");
     if (srcset) {
       for (const u of parseSrcsetUrls(srcset, document.baseURI)) {
         add(u);
@@ -111,7 +172,8 @@
       const sources = parent.querySelectorAll("source");
       for (const source of sources) {
         const sSrcset =
-          source.getAttribute("srcset") || source.getAttribute(ORIG_SOURCE_SRCSET_ATTR);
+          source.getAttribute("srcset") ||
+          (isCurrentlyBlocked ? source.getAttribute(ORIG_SOURCE_SRCSET_ATTR) : "");
         if (sSrcset) {
           for (const u of parseSrcsetUrls(sSrcset, document.baseURI)) {
             add(u);
@@ -125,7 +187,10 @@
 
   function saveOriginalAttributes(img) {
     if (!img.hasAttribute(ORIG_ALT_ATTR)) {
-      img.setAttribute(ORIG_ALT_ATTR, img.hasAttribute("alt") ? img.getAttribute("alt") : "__NONE__");
+      img.setAttribute(
+        ORIG_ALT_ATTR,
+        img.hasAttribute("alt") ? img.getAttribute("alt") : "__NONE__"
+      );
     }
     if (!img.hasAttribute(ORIG_TITLE_ATTR)) {
       img.setAttribute(
@@ -165,6 +230,20 @@
     }
   }
 
+  function clearCtlTrackingAttributes(img) {
+    img.removeAttribute(BLOCKED_ATTR);
+    img.removeAttribute(COMPACT_ATTR);
+    img.removeAttribute(LOADING_ATTR);
+    img.removeAttribute(FALLBACK_ATTR);
+    img.removeAttribute(ORIG_SRC_ATTR);
+    img.removeAttribute(ORIG_SRCSET_ATTR);
+    if (img.dataset) {
+      delete img.dataset.ctlUrl;
+      delete img.dataset.ctlSize;
+    }
+    restoreAltAndTitle(img);
+  }
+
   function disablePictureSources(img) {
     const parent = img.parentElement;
     if (!parent || parent.tagName !== "PICTURE") return;
@@ -190,7 +269,7 @@
 
   function buildPlaceholderLabel(sizeBytes) {
     const sizeText = formatBytes(sizeBytes);
-    return sizeText ? `🖼 탭하여 이미지 보기 (${sizeText})` : "🖼 탭하여 이미지 보기";
+    return sizeText ? t("placeholderTapWithSize", [sizeText]) : t("placeholderTap");
   }
 
   function markAsBlocked(img, targetUrl, sizeBytes) {
@@ -198,26 +277,34 @@
     injectStyles();
     saveOriginalAttributes(img);
 
-    const label = buildPlaceholderLabel(sizeBytes);
+    const fullLabel = buildPlaceholderLabel(sizeBytes);
+    const compact = isCompactImage(img);
+
     img.setAttribute(BLOCKED_ATTR, "true");
+    if (compact) {
+      img.setAttribute(COMPACT_ATTR, "true");
+    } else {
+      img.removeAttribute(COMPACT_ATTR);
+    }
     img.removeAttribute(LOADING_ATTR);
     img.dataset.ctlUrl = targetUrl;
     if (sizeBytes !== null && sizeBytes !== undefined) {
       img.dataset.ctlSize = String(sizeBytes);
     }
-    img.setAttribute("alt", label);
-    img.setAttribute("title", label);
+    img.setAttribute("alt", compact ? "🖼" : fullLabel);
+    img.setAttribute("title", fullLabel);
   }
 
   async function fallbackToDirectLoad(img, candidateUrls) {
     if (img.getAttribute(FALLBACK_ATTR) === "true") {
       img.removeAttribute(LOADING_ATTR);
-      img.setAttribute("alt", "⚠️ 불러오기 실패 · 다시 탭");
+      img.setAttribute("alt", t("placeholderRetry"));
       return;
     }
 
     img.setAttribute(FALLBACK_ATTR, "true");
-    const urls = candidateUrls && candidateUrls.length > 0 ? candidateUrls : extractCandidateUrls(img);
+    const urls =
+      candidateUrls && candidateUrls.length > 0 ? candidateUrls : extractCandidateUrls(img);
     if (urls.length === 0) {
       img.removeAttribute(LOADING_ATTR);
       return;
@@ -234,13 +321,11 @@
       return;
     }
 
-    img.removeAttribute(BLOCKED_ATTR);
-    img.removeAttribute(LOADING_ATTR);
-    restoreAltAndTitle(img);
-    restorePictureSources(img);
-
     const origSrcset = img.getAttribute(ORIG_SRCSET_ATTR) || img.getAttribute("srcset");
     const origSrc = img.getAttribute(ORIG_SRC_ATTR) || img.dataset.ctlUrl || urls[0];
+
+    restorePictureSources(img);
+    clearCtlTrackingAttributes(img);
 
     if (origSrcset) {
       img.removeAttribute("srcset");
@@ -255,15 +340,15 @@
   function applyBlobWithFallback(img, blob, targetUrl, candidateUrls) {
     saveOriginalAttributes(img);
     disablePictureSources(img);
+    revokeImageObjectUrl(img);
 
     const objectUrl = URL.createObjectURL(blob);
     createdObjectUrls.add(objectUrl);
+    imgObjectUrlMap.set(img, objectUrl);
 
     const onLoad = () => {
       cleanup();
-      img.removeAttribute(BLOCKED_ATTR);
-      img.removeAttribute(LOADING_ATTR);
-      restoreAltAndTitle(img);
+      clearCtlTrackingAttributes(img);
     };
 
     const onError = (e) => {
@@ -271,10 +356,7 @@
         e.stopImmediatePropagation();
       }
       cleanup();
-      try {
-        URL.revokeObjectURL(objectUrl);
-      } catch (_) {}
-      createdObjectUrls.delete(objectUrl);
+      revokeImageObjectUrl(img);
       // Likely blocked by strict site CSP (img-src without blob:). Fall back to Way A cleanly.
       fallbackToDirectLoad(img, candidateUrls);
     };
@@ -296,11 +378,13 @@
     if (!img || img.getAttribute(LOADING_ATTR) === "true") return;
 
     const candidateUrls = extractCandidateUrls(img);
-    const targetUrl = img.dataset.ctlUrl || candidateUrls[0];
+    const targetUrl = (img.dataset && img.dataset.ctlUrl) || candidateUrls[0];
     if (!targetUrl) return;
 
     img.setAttribute(LOADING_ATTR, "true");
-    img.setAttribute("alt", "⏳ 이미지 불러오는 중...");
+    if (img.getAttribute(COMPACT_ATTR) !== "true") {
+      img.setAttribute("alt", t("placeholderLoading"));
+    }
 
     try {
       const res = await browser.runtime.sendMessage({
@@ -323,7 +407,9 @@
     }
 
     img.removeAttribute(LOADING_ATTR);
-    img.setAttribute("alt", "⚠️ 불러오기 실패 · 다시 탭");
+    const retryText = t("placeholderRetry");
+    img.setAttribute("alt", img.getAttribute(COMPACT_ATTR) === "true" ? "⚠️" : retryText);
+    img.setAttribute("title", retryText);
   }
 
   async function inspectFailedImage(img, fromErrorEvent) {
@@ -331,6 +417,9 @@
     if (img.getAttribute(BLOCKED_ATTR) === "true") return;
     if (img.getAttribute(LOADING_ATTR) === "true") return;
     if (inFlightChecks.has(img)) return;
+
+    // Clean up any stale object URL if this <img> was recycled by an SPA with a new HTTP src.
+    revokeImageObjectUrl(img);
 
     const candidateUrls = extractCandidateUrls(img);
     if (candidateUrls.length === 0) return;
@@ -353,13 +442,13 @@
       }
 
       // Not blocked by our extension (genuine 404/network error).
-      // Re-dispatch error so the site's own error handlers (e.g. .webp -> .jpg fallback) still run.
+      // Re-dispatch error synchronously so site fallbacks (e.g. .webp -> .jpg) still run.
       if (fromErrorEvent) {
         img.setAttribute(BYPASS_ERROR_ATTR, "true");
         try {
           img.dispatchEvent(new Event("error", { bubbles: false }));
         } finally {
-          Promise.resolve().then(() => img.removeAttribute(BYPASS_ERROR_ATTR));
+          img.removeAttribute(BYPASS_ERROR_ATTR);
         }
       }
     } catch (_) {
@@ -438,25 +527,69 @@
   browser.runtime
     .sendMessage({ type: "GET_PAGE_STATE" })
     .then((state) => {
-      if (state && typeof state.enabled === "boolean") {
+      if (!state) return;
+      if (state.host) pageHost = state.host;
+      if (typeof state.enabled === "boolean") {
         pageActive = state.enabled;
       }
     })
     .catch(() => {});
+
+  // Keep pageActive synchronized if the user toggles the master switch or whitelist in Popup/Options.
+  if (browser.storage && browser.storage.onChanged) {
+    browser.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes[SETTINGS_KEY] || !changes[SETTINGS_KEY].newValue) return;
+      const next = normalizeSettings(changes[SETTINGS_KEY].newValue);
+      pageActive = next.enabled && !isHostWhitelisted(pageHost, next.whitelistedHosts);
+    });
+  }
+
+  function refreshInlineBackgroundImages() {
+    document.querySelectorAll('[style*="background"]').forEach((el) => {
+      const bg = el.style && el.style.backgroundImage;
+      if (bg && bg.includes("url(")) {
+        el.style.backgroundImage = "none";
+        // Force style recalculation so Gecko re-fetches the now-allowed background image.
+        void el.offsetHeight;
+        el.style.backgroundImage = bg;
+      }
+    });
+  }
+
+  async function loadAllBlockedInDocument() {
+    const blockedImgs = Array.from(document.querySelectorAll(`img[${BLOCKED_ATTR}="true"]`));
+    const BATCH_SIZE = 4;
+    for (let i = 0; i < blockedImgs.length; i += BATCH_SIZE) {
+      const batch = blockedImgs.slice(i, i + BATCH_SIZE);
+      await Promise.all(batch.map((img) => loadBlockedImage(img)));
+    }
+    return blockedImgs.length;
+  }
 
   // Handle commands from Popup ("Load all images on this page").
   browser.runtime.onMessage.addListener((message) => {
     if (!message || typeof message.type !== "string") return undefined;
 
     if (message.type === "LOAD_ALL_IMAGES") {
+      // Subframes also load their blocked images, without racing the top-frame response.
+      if (window !== window.top) {
+        loadAllBlockedInDocument().then(() => refreshInlineBackgroundImages());
+        return undefined;
+      }
+
       return (async () => {
-        const blockedImgs = Array.from(document.querySelectorAll(`img[${BLOCKED_ATTR}="true"]`));
-        const BATCH_SIZE = 4;
-        for (let i = 0; i < blockedImgs.length; i += BATCH_SIZE) {
-          const batch = blockedImgs.slice(i, i + BATCH_SIZE);
-          await Promise.all(batch.map((img) => loadBlockedImage(img)));
-        }
-        return { ok: true, count: blockedImgs.length };
+        const imgCount = await loadAllBlockedInDocument();
+        let extraCount = 0;
+        try {
+          const releaseRes = await browser.runtime.sendMessage({
+            type: "ALLOW_TAB_BLOCKED_URLS"
+          });
+          if (releaseRes && Array.isArray(releaseRes.allowedUrls) && releaseRes.allowedUrls.length > 0) {
+            extraCount = releaseRes.allowedUrls.length;
+            refreshInlineBackgroundImages();
+          }
+        } catch (_) {}
+        return { ok: true, count: imgCount + extraCount };
       })();
     }
 

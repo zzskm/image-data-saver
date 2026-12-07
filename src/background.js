@@ -5,6 +5,7 @@
     SETTINGS_KEY,
     ALLOWED_URLS_KEY,
     DEFAULT_SETTINGS,
+    sanitizeHost,
     normalizeSettings,
     extractHostname,
     isHostWhitelisted
@@ -21,17 +22,26 @@
   const DB_VERSION = 1;
   const MAX_FALLBACK_URLS = 2000;
   const MAX_BLOCKED_PER_TAB = 500;
+  const MAX_TRACKED_REQUESTS = 2000;
+  const IMAGE_RESOURCE_TYPES = ["image", "imageset"];
+  const EXT_ORIGIN_PREFIX = browser.runtime.getURL("");
 
   let settings = normalizeSettings(DEFAULT_SETTINGS);
   let cachedUrls = new Set();
   let cacheStats = { count: 0, totalBytes: 0 };
   let allowedFallbackUrls = new Set();
-  const tabAllowedUrls = new Map(); // tabId -> Set<string>
-  const blockedByTab = new Map(); // tabId -> Map<string, { reason, sizeBytes, contentType, ts }>
-  const tabHostMap = new Map(); // tabId -> hostname
-  const pendingFetchReferrers = new Map(); // url -> { referrer, count }
 
+  const tabAllowedUrls = new Map(); // tabId -> Set<string>
+  const blockedByTab = new Map(); // tabId -> Map<string, BlockedEntry>
+  const tabHostMap = new Map(); // tabId -> hostname
+  const initialUrlByRequestId = new Map(); // requestId -> initialUrl
+  const pendingFetchReferrers = new Map(); // url -> { referrer, count }
+  const redirectFetchReferrers = new Map(); // requestId -> referrer
+  const inFlightCachedFetches = new Map(); // url -> Promise<FetchResult>
+
+  let referrerListenerAttached = false;
   let dbPromise = null;
+  let initCompleted = false;
 
   function openDB() {
     if (dbPromise) return dbPromise;
@@ -93,18 +103,21 @@
     }
   }
 
-  async function getCachedImage(url) {
+  async function getCachedImage(url, options) {
+    const touch = !options || options.touch !== false;
     const db = await openDB();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
+      const tx = db.transaction(STORE_NAME, touch ? "readwrite" : "readonly");
       const store = tx.objectStore(STORE_NAME);
       const req = store.get(url);
 
       req.onsuccess = () => {
         const record = req.result;
         if (record && record.blob) {
-          record.lastAccessed = Date.now();
-          store.put(record);
+          if (touch) {
+            record.lastAccessed = Date.now();
+            store.put(record);
+          }
           resolve({
             blob: record.blob,
             size: Number(record.size || record.blob.size) || 0,
@@ -122,24 +135,43 @@
   async function saveImageToCache(url, blob, contentType) {
     const db = await openDB();
     const size = Number(blob.size) || 0;
+    let existed = false;
+    let previousSize = 0;
 
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      store.put({
-        url,
-        blob,
-        size,
-        contentType: contentType || blob.type || "",
-        lastAccessed: Date.now()
-      });
+      const getReq = store.get(url);
+
+      getReq.onsuccess = () => {
+        const prev = getReq.result;
+        if (prev) {
+          existed = true;
+          previousSize = Number(prev.size || (prev.blob ? prev.blob.size : 0)) || 0;
+        }
+        store.put({
+          url,
+          blob,
+          size,
+          contentType: contentType || blob.type || "",
+          lastAccessed: Date.now()
+        });
+      };
+
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
 
     cachedUrls.add(url);
-    await pruneCacheIfNeeded(db);
-    await syncCacheMetadataFromDB();
+    cacheStats = {
+      count: cacheStats.count + (existed ? 0 : 1),
+      totalBytes: Math.max(0, cacheStats.totalBytes - previousSize + size)
+    };
+
+    const maxBytes = settings.cacheMaxMB * 1024 * 1024;
+    if (cacheStats.count > settings.cacheMaxItems || cacheStats.totalBytes > maxBytes) {
+      await pruneCacheIfNeeded(db);
+    }
   }
 
   async function pruneCacheIfNeeded(db) {
@@ -147,13 +179,19 @@
     const maxItems = settings.cacheMaxItems;
     const maxBytes = settings.cacheMaxMB * 1024 * 1024;
 
+    if (cacheStats.count <= maxItems && cacheStats.totalBytes <= maxBytes) {
+      return;
+    }
+
+    let nextCount = cacheStats.count;
+    let nextBytes = cacheStats.totalBytes;
+
     await new Promise((resolve, reject) => {
       const tx = targetDb.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
       const index = store.index("lastAccessed");
       const entries = [];
 
-      // Collect keys + sizes ordered oldest-first by lastAccessed.
       const cursorReq = index.openCursor();
       cursorReq.onsuccess = (e) => {
         const cursor = e.target.result;
@@ -175,12 +213,17 @@
             totalCount--;
             totalBytes -= item.size;
           }
+
+          nextCount = totalCount;
+          nextBytes = Math.max(0, totalBytes);
         }
       };
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+
+    cacheStats = { count: nextCount, totalBytes: nextBytes };
   }
 
   async function clearCache() {
@@ -196,23 +239,97 @@
     return cacheStats;
   }
 
-  function recordBlockedRequest(tabId, url, meta) {
+  function countPrimaryBlocked(map) {
+    if (!map || map.size === 0) return 0;
+    let count = 0;
+    for (const entry of map.values()) {
+      if (!entry.isAlias) count++;
+    }
+    return count;
+  }
+
+  function removeBlockedUrlFromTab(tabId, url) {
+    if (typeof tabId !== "number" || tabId < 0 || !url) return false;
+    const map = blockedByTab.get(tabId);
+    if (!map) return false;
+
+    const entry = map.get(url);
+    if (!entry) return false;
+
+    map.delete(url);
+    if (entry.aliasUrl) {
+      map.delete(entry.aliasUrl);
+    }
+    if (entry.primaryUrl) {
+      const primary = map.get(entry.primaryUrl);
+      if (primary && primary.aliasUrl === url) {
+        map.delete(entry.primaryUrl);
+      }
+    }
+    return true;
+  }
+
+  function expandWithRedirectAliases(tabId, urls) {
+    const out = [];
+    const seen = new Set();
+    const add = (u) => {
+      if (u && !seen.has(u)) {
+        seen.add(u);
+        out.push(u);
+      }
+    };
+
+    const map = typeof tabId === "number" && tabId >= 0 ? blockedByTab.get(tabId) : null;
+    for (const u of urls) {
+      add(u);
+      if (map) {
+        const entry = map.get(u);
+        if (entry) {
+          if (entry.aliasUrl) add(entry.aliasUrl);
+          if (entry.primaryUrl) add(entry.primaryUrl);
+        }
+      }
+    }
+    return out;
+  }
+
+  function recordBlockedRequest(tabId, url, meta, initialUrl) {
     if (typeof tabId !== "number" || tabId < 0) return;
     let map = blockedByTab.get(tabId);
     if (!map) {
       map = new Map();
       blockedByTab.set(tabId, map);
     }
-    if (map.size >= MAX_BLOCKED_PER_TAB && !map.has(url)) {
+
+    const primaryUrl = initialUrl || url;
+    const hasRedirectAlias = Boolean(primaryUrl && primaryUrl !== url);
+
+    if (map.size >= MAX_BLOCKED_PER_TAB && !map.has(primaryUrl)) {
       const oldestKey = map.keys().next().value;
-      if (oldestKey) map.delete(oldestKey);
+      if (oldestKey) removeBlockedUrlFromTab(tabId, oldestKey);
     }
-    map.set(url, {
+
+    const ts = Date.now();
+    map.set(primaryUrl, {
       reason: meta.reason,
       sizeBytes: meta.sizeBytes ?? null,
       contentType: meta.contentType || "",
-      ts: Date.now()
+      ts,
+      aliasUrl: hasRedirectAlias ? url : null,
+      isAlias: false
     });
+
+    if (hasRedirectAlias) {
+      map.set(url, {
+        reason: meta.reason,
+        sizeBytes: meta.sizeBytes ?? null,
+        contentType: meta.contentType || "",
+        ts,
+        primaryUrl,
+        isAlias: true
+      });
+    }
+
     updateTabBadge(tabId);
   }
 
@@ -220,9 +337,13 @@
     if (typeof tabId !== "number" || tabId < 0) return;
     if (!browser.browserAction || !browser.browserAction.setBadgeText) return;
     try {
+      const host = tabHostMap.get(tabId) || "";
+      const whitelisted = isHostWhitelisted(host, settings.whitelistedHosts);
       const map = blockedByTab.get(tabId);
-      const count = map ? map.size : 0;
-      const text = settings.enabled && count > 0 ? (count > 99 ? "99+" : String(count)) : "";
+      const count = countPrimaryBlocked(map);
+      const activeOnTab = settings.enabled && !whitelisted;
+      const text = activeOnTab && count > 0 ? (count > 99 ? "99+" : String(count)) : "";
+
       const maybePromise = browser.browserAction.setBadgeText({ tabId, text });
       if (maybePromise && typeof maybePromise.catch === "function") {
         maybePromise.catch(() => {});
@@ -241,6 +362,13 @@
     }
   }
 
+  function refreshAllTrackedBadges() {
+    const tabIds = new Set([...blockedByTab.keys(), ...tabHostMap.keys()]);
+    for (const tabId of tabIds) {
+      updateTabBadge(tabId);
+    }
+  }
+
   function getTabHost(details) {
     if (typeof details.tabId === "number" && details.tabId >= 0) {
       const known = tabHostMap.get(details.tabId);
@@ -251,19 +379,22 @@
 
   async function persistFallbackUrls() {
     const arr = Array.from(allowedFallbackUrls);
-    const trimmed = arr.length > MAX_FALLBACK_URLS ? arr.slice(arr.length - MAX_FALLBACK_URLS) : arr;
+    const trimmed =
+      arr.length > MAX_FALLBACK_URLS ? arr.slice(arr.length - MAX_FALLBACK_URLS) : arr;
     allowedFallbackUrls = new Set(trimmed);
     await browser.storage.local.set({ [ALLOWED_URLS_KEY]: trimmed });
   }
 
   async function initState() {
-    const stored = await browser.storage.local.get([SETTINGS_KEY, ALLOWED_URLS_KEY]);
-    if (stored[SETTINGS_KEY]) {
-      settings = normalizeSettings(stored[SETTINGS_KEY]);
-    }
-    if (Array.isArray(stored[ALLOWED_URLS_KEY])) {
-      allowedFallbackUrls = new Set(stored[ALLOWED_URLS_KEY]);
-    }
+    try {
+      const stored = await browser.storage.local.get([SETTINGS_KEY, ALLOWED_URLS_KEY]);
+      if (stored[SETTINGS_KEY]) {
+        settings = normalizeSettings(stored[SETTINGS_KEY]);
+      }
+      if (Array.isArray(stored[ALLOWED_URLS_KEY])) {
+        allowedFallbackUrls = new Set(stored[ALLOWED_URLS_KEY]);
+      }
+    } catch (_) {}
 
     try {
       const tabs = await browser.tabs.query({});
@@ -278,12 +409,15 @@
     await syncCacheMetadataFromDB();
   }
 
-  initState();
+  const initPromise = initState().finally(() => {
+    initCompleted = true;
+  });
 
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes[SETTINGS_KEY] && changes[SETTINGS_KEY].newValue) {
       settings = normalizeSettings(changes[SETTINGS_KEY].newValue);
+      refreshAllTrackedBadges();
     }
   });
 
@@ -321,108 +455,187 @@
     { urls: ["<all_urls>"], types: ["main_frame"] }
   );
 
-  // Inject original page Referer for our own background fetch() requests (hotlink protection).
-  browser.webRequest.onBeforeSendHeaders.addListener(
-    (details) => {
-      if (details.tabId !== -1) return {};
-      const entry = pendingFetchReferrers.get(details.url);
-      if (!entry || !entry.referrer) return {};
+  // On-demand Referer injection for our own background fetch() requests (0 idle overhead).
+  function onBeforeSendHeadersForFetch(details) {
+    if (details.tabId !== -1) return {};
+    if (details.originUrl && !details.originUrl.startsWith(EXT_ORIGIN_PREFIX)) {
+      return {};
+    }
 
-      const headers = (details.requestHeaders || []).filter(
-        (h) => h.name.toLowerCase() !== "referer"
+    const entry = pendingFetchReferrers.get(details.url);
+    const referrer =
+      (entry && entry.referrer) || redirectFetchReferrers.get(details.requestId) || "";
+    if (!referrer) return {};
+
+    redirectFetchReferrers.set(details.requestId, referrer);
+    const headers = (details.requestHeaders || []).filter(
+      (h) => h.name.toLowerCase() !== "referer"
+    );
+    headers.push({ name: "Referer", value: referrer });
+    return { requestHeaders: headers };
+  }
+
+  function clearRedirectReferrer(details) {
+    if (details && details.requestId) {
+      redirectFetchReferrers.delete(details.requestId);
+    }
+  }
+
+  function ensureReferrerListener() {
+    if (referrerListenerAttached) return;
+    referrerListenerAttached = true;
+    browser.webRequest.onBeforeSendHeaders.addListener(
+      onBeforeSendHeadersForFetch,
+      { urls: ["<all_urls>"] },
+      ["blocking", "requestHeaders"]
+    );
+    browser.webRequest.onCompleted.addListener(clearRedirectReferrer, { urls: ["<all_urls>"] });
+    browser.webRequest.onErrorOccurred.addListener(clearRedirectReferrer, {
+      urls: ["<all_urls>"]
+    });
+  }
+
+  function releaseReferrerListenerIfIdle() {
+    if (!referrerListenerAttached || pendingFetchReferrers.size > 0) return;
+    referrerListenerAttached = false;
+    redirectFetchReferrers.clear();
+    browser.webRequest.onBeforeSendHeaders.removeListener(onBeforeSendHeadersForFetch);
+    browser.webRequest.onCompleted.removeListener(clearRedirectReferrer);
+    browser.webRequest.onErrorOccurred.removeListener(clearRedirectReferrer);
+  }
+
+  function trackRequestInitialUrl(details) {
+    if (!details || !details.requestId || !details.url) return details ? details.url : "";
+    let initial = initialUrlByRequestId.get(details.requestId);
+    if (!initial) {
+      if (initialUrlByRequestId.size >= MAX_TRACKED_REQUESTS) {
+        const oldest = initialUrlByRequestId.keys().next().value;
+        if (oldest !== undefined) initialUrlByRequestId.delete(oldest);
+      }
+      initial = details.url;
+      initialUrlByRequestId.set(details.requestId, initial);
+    }
+    return initial;
+  }
+
+  function cleanupTrackedRequest(details) {
+    if (details && details.requestId) {
+      initialUrlByRequestId.delete(details.requestId);
+    }
+  }
+
+  browser.webRequest.onCompleted.addListener(cleanupTrackedRequest, {
+    urls: ["<all_urls>"],
+    types: IMAGE_RESOURCE_TYPES
+  });
+
+  browser.webRequest.onErrorOccurred.addListener(cleanupTrackedRequest, {
+    urls: ["<all_urls>"],
+    types: IMAGE_RESOURCE_TYPES
+  });
+
+  function evaluateBeforeRequest(details) {
+    if (details.tabId === -1) return { cancel: false };
+    if (details.originUrl && details.originUrl.startsWith(EXT_ORIGIN_PREFIX)) {
+      return { cancel: false };
+    }
+
+    const initialUrl = trackRequestInitialUrl(details);
+    const pageHost = getTabHost(details);
+    const decision = decideOnBeforeRequest({
+      url: details.url,
+      pageHost,
+      settings,
+      cachedUrls,
+      allowedFallbackUrls,
+      tabAllowedUrls: tabAllowedUrls.get(details.tabId)
+    });
+
+    if (decision.action === "cancel") {
+      initialUrlByRequestId.delete(details.requestId);
+      recordBlockedRequest(
+        details.tabId,
+        details.url,
+        {
+          reason: decision.reason,
+          sizeBytes: null,
+          contentType: ""
+        },
+        initialUrl
       );
-      headers.push({ name: "Referer", value: entry.referrer });
-      return { requestHeaders: headers };
-    },
-    { urls: ["<all_urls>"] },
-    ["blocking", "requestHeaders"]
-  );
+      return { cancel: true };
+    }
+
+    return { cancel: false };
+  }
+
+  function evaluateHeadersReceived(details) {
+    if (details.tabId === -1) return { cancel: false };
+    if (details.originUrl && details.originUrl.startsWith(EXT_ORIGIN_PREFIX)) {
+      return { cancel: false };
+    }
+
+    const initialUrl = trackRequestInitialUrl(details);
+    const pageHost = getTabHost(details);
+    const decision = decideOnHeadersReceived({
+      url: details.url,
+      pageHost,
+      statusCode: details.statusCode,
+      responseHeaders: details.responseHeaders,
+      settings,
+      allowedFallbackUrls,
+      tabAllowedUrls: tabAllowedUrls.get(details.tabId)
+    });
+
+    if (decision.action === "cancel") {
+      initialUrlByRequestId.delete(details.requestId);
+      recordBlockedRequest(
+        details.tabId,
+        details.url,
+        {
+          reason: decision.reason,
+          sizeBytes: decision.sizeBytes,
+          contentType: decision.contentType
+        },
+        initialUrl
+      );
+      return { cancel: true };
+    }
+
+    return { cancel: false };
+  }
 
   // Stage 1: onBeforeRequest — instant cancel for cached images or block-all mode (0 bytes).
   browser.webRequest.onBeforeRequest.addListener(
     (details) => {
-      if (details.tabId === -1) return { cancel: false };
-      if (details.originUrl && details.originUrl.startsWith("moz-extension://")) {
-        return { cancel: false };
+      if (!initCompleted) {
+        return initPromise.then(() => evaluateBeforeRequest(details));
       }
-
-      const pageHost = getTabHost(details);
-      const decision = decideOnBeforeRequest({
-        url: details.url,
-        pageHost,
-        settings,
-        cachedUrls,
-        allowedFallbackUrls,
-        tabAllowedUrls: tabAllowedUrls.get(details.tabId)
-      });
-
-      if (decision.action === "cancel") {
-        recordBlockedRequest(details.tabId, details.url, {
-          reason: decision.reason,
-          sizeBytes: null,
-          contentType: ""
-        });
-        return { cancel: true };
-      }
-
-      return { cancel: false };
+      return evaluateBeforeRequest(details);
     },
-    { urls: ["<all_urls>"], types: ["image"] },
+    { urls: ["<all_urls>"], types: IMAGE_RESOURCE_TYPES },
     ["blocking"]
   );
 
-  // Stage 2: onHeadersReceived — inspect Content-Length before body download to allow thumbnails
-  // and cancel large images.
+  // Stage 2: onHeadersReceived — inspect Content-Length before body download.
   browser.webRequest.onHeadersReceived.addListener(
     (details) => {
-      if (details.tabId === -1) return { cancel: false };
-      if (details.originUrl && details.originUrl.startsWith("moz-extension://")) {
-        return { cancel: false };
+      if (!initCompleted) {
+        return initPromise.then(() => evaluateHeadersReceived(details));
       }
-
-      const pageHost = getTabHost(details);
-      const decision = decideOnHeadersReceived({
-        url: details.url,
-        pageHost,
-        statusCode: details.statusCode,
-        responseHeaders: details.responseHeaders,
-        settings,
-        allowedFallbackUrls,
-        tabAllowedUrls: tabAllowedUrls.get(details.tabId)
-      });
-
-      if (decision.action === "cancel") {
-        recordBlockedRequest(details.tabId, details.url, {
-          reason: decision.reason,
-          sizeBytes: decision.sizeBytes,
-          contentType: decision.contentType
-        });
-        return { cancel: true };
-      }
-
-      return { cancel: false };
+      return evaluateHeadersReceived(details);
     },
-    { urls: ["<all_urls>"], types: ["image"] },
+    { urls: ["<all_urls>"], types: IMAGE_RESOURCE_TYPES },
     ["blocking", "responseHeaders"]
   );
 
-  async function fetchAndCacheImage(url, referrer) {
-    const cached = await getCachedImage(url);
-    if (cached && cached.blob) {
-      return {
-        ok: true,
-        blob: cached.blob,
-        size: cached.size,
-        contentType: cached.contentType,
-        fromCache: true
-      };
-    }
-
+  async function performNetworkFetch(url, referrer) {
     const existingRef = pendingFetchReferrers.get(url);
     if (existingRef) {
       existingRef.count++;
     } else if (referrer) {
       pendingFetchReferrers.set(url, { referrer, count: 1 });
+      ensureReferrerListener();
     }
 
     try {
@@ -439,7 +652,10 @@
         };
       }
 
-      const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      const contentType = (response.headers.get("content-type") || "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
       if (contentType.startsWith("text/html")) {
         return {
           ok: false,
@@ -457,7 +673,6 @@
         };
       }
 
-      await saveImageToCache(url, blob, contentType || blob.type);
       return {
         ok: true,
         blob,
@@ -479,6 +694,48 @@
           pendingFetchReferrers.delete(url);
         }
       }
+      releaseReferrerListenerIfIdle();
+    }
+  }
+
+  async function fetchAndCacheImage(url, referrer, options) {
+    const isIncognito = Boolean(options && options.incognito);
+    const cached = await getCachedImage(url, { touch: !isIncognito });
+    if (cached && cached.blob) {
+      return {
+        ok: true,
+        blob: cached.blob,
+        size: cached.size,
+        contentType: cached.contentType,
+        fromCache: true
+      };
+    }
+
+    // Never persist private browsing images to permanent IndexedDB storage.
+    if (isIncognito) {
+      return performNetworkFetch(url, referrer);
+    }
+
+    const inflight = inFlightCachedFetches.get(url);
+    if (inflight) return inflight;
+
+    const task = (async () => {
+      const res = await performNetworkFetch(url, referrer);
+      if (res && res.ok && res.blob) {
+        try {
+          await saveImageToCache(url, res.blob, res.contentType);
+        } catch (_) {
+          // Still return the fetched blob even if IndexedDB quota/storage fails.
+        }
+      }
+      return res;
+    })();
+
+    inFlightCachedFetches.set(url, task);
+    try {
+      return await task;
+    } finally {
+      inFlightCachedFetches.delete(url);
     }
   }
 
@@ -486,23 +743,29 @@
     if (!message || typeof message.type !== "string") return undefined;
 
     const tabId = sender && sender.tab ? sender.tab.id : -1;
+    const isIncognito = Boolean(sender && sender.tab && sender.tab.incognito);
 
-    switch (message.type) {
-      case "GET_PAGE_STATE": {
-        const senderUrl = (sender && sender.tab && sender.tab.url) || (sender && sender.url) || "";
-        const host = extractHostname(senderUrl);
-        const whitelisted = isHostWhitelisted(host, settings.whitelistedHosts);
-        return Promise.resolve({
-          enabled: settings.enabled && !whitelisted,
-          globalEnabled: settings.enabled,
-          whitelisted,
-          host,
-          maxAllowedSizeKB: settings.maxAllowedSizeKB
-        });
+    return (async () => {
+      if (!initCompleted) {
+        await initPromise;
       }
 
-      case "CHECK_BLOCKED": {
-        return (async () => {
+      switch (message.type) {
+        case "GET_PAGE_STATE": {
+          const senderUrl =
+            (sender && sender.tab && sender.tab.url) || (sender && sender.url) || "";
+          const host = extractHostname(senderUrl);
+          const whitelisted = isHostWhitelisted(host, settings.whitelistedHosts);
+          return {
+            enabled: settings.enabled && !whitelisted,
+            globalEnabled: settings.enabled,
+            whitelisted,
+            host,
+            maxAllowedSizeKB: settings.maxAllowedSizeKB
+          };
+        }
+
+        case "CHECK_BLOCKED": {
           const candidates = [];
           if (message.url) candidates.push(message.url);
           if (Array.isArray(message.candidateUrls)) {
@@ -514,7 +777,7 @@
           // 1. Check IndexedDB cache first for any candidate URL.
           for (const candidate of candidates) {
             if (cachedUrls.has(candidate)) {
-              const cached = await getCachedImage(candidate);
+              const cached = await getCachedImage(candidate, { touch: !isIncognito });
               if (cached && cached.blob) {
                 return {
                   blocked: true,
@@ -533,10 +796,11 @@
             for (const candidate of candidates) {
               const meta = tabMap.get(candidate);
               if (meta) {
+                const resolvedUrl = meta.primaryUrl || candidate;
                 return {
                   blocked: true,
                   reason: meta.reason,
-                  url: candidate,
+                  url: resolvedUrl,
                   sizeBytes: meta.sizeBytes,
                   contentType: meta.contentType
                 };
@@ -545,41 +809,39 @@
           }
 
           return { blocked: false };
-        })();
-      }
+        }
 
-      case "FETCH_AND_CACHE_IMAGE": {
-        if (!message.url) return Promise.resolve({ ok: false, error: "Missing URL" });
-        return fetchAndCacheImage(message.url, message.referrer || (sender && sender.url) || "").then(
-          (res) => {
-            if (res && res.ok && tabId >= 0) {
-              const tabMap = blockedByTab.get(tabId);
-              if (tabMap && tabMap.delete(message.url)) {
-                updateTabBadge(tabId);
-              }
+        case "FETCH_AND_CACHE_IMAGE": {
+          if (!message.url) return { ok: false, error: "Missing URL" };
+          const res = await fetchAndCacheImage(
+            message.url,
+            message.referrer || (sender && sender.url) || "",
+            { incognito: isIncognito }
+          );
+          if (res && res.ok && tabId >= 0) {
+            if (removeBlockedUrlFromTab(tabId, message.url)) {
+              updateTabBadge(tabId);
             }
-            return res;
           }
-        );
-      }
+          return res;
+        }
 
-      case "ALLOW_IMAGE_FALLBACK": {
-        return (async () => {
-          const urls = Array.isArray(message.urls) ? message.urls.filter(Boolean) : [];
-          if (urls.length === 0) return { ok: true };
+        case "ALLOW_IMAGE_FALLBACK": {
+          const rawUrls = Array.isArray(message.urls) ? message.urls.filter(Boolean) : [];
+          if (rawUrls.length === 0) return { ok: true };
+
+          const urls = expandWithRedirectAliases(tabId, rawUrls);
 
           if (tabId >= 0) {
-            const tabMap = blockedByTab.get(tabId);
-            if (tabMap) {
-              let removed = false;
-              for (const u of urls) {
-                if (tabMap.delete(u)) removed = true;
-              }
-              if (removed) updateTabBadge(tabId);
+            let removed = false;
+            for (const u of rawUrls) {
+              if (removeBlockedUrlFromTab(tabId, u)) removed = true;
             }
+            if (removed) updateTabBadge(tabId);
           }
 
-          if (message.temporary && tabId >= 0) {
+          // Never persist private browsing URLs to permanent storage.local.
+          if ((message.temporary || isIncognito) && tabId >= 0) {
             let set = tabAllowedUrls.get(tabId);
             if (!set) {
               set = new Set();
@@ -596,15 +858,35 @@
               changed = true;
             }
           }
-          if (changed) {
+          if (changed && !isIncognito) {
             await persistFallbackUrls();
           }
           return { ok: true };
-        })();
-      }
+        }
 
-      case "GET_STATUS": {
-        return (async () => {
+        case "ALLOW_TAB_BLOCKED_URLS": {
+          const targetTabId = typeof message.tabId === "number" ? message.tabId : tabId;
+          if (targetTabId < 0) return { ok: true, allowedUrls: [] };
+          const map = blockedByTab.get(targetTabId);
+          if (!map || map.size === 0) return { ok: true, allowedUrls: [] };
+
+          let set = tabAllowedUrls.get(targetTabId);
+          if (!set) {
+            set = new Set();
+            tabAllowedUrls.set(targetTabId, set);
+          }
+
+          const releasedPrimaryUrls = [];
+          for (const [u, entry] of map.entries()) {
+            set.add(u);
+            if (!entry.isAlias) releasedPrimaryUrls.push(u);
+          }
+          blockedByTab.delete(targetTabId);
+          updateTabBadge(targetTabId);
+          return { ok: true, allowedUrls: releasedPrimaryUrls };
+        }
+
+        case "GET_STATUS": {
           const targetTabId = typeof message.tabId === "number" ? message.tabId : -1;
           const tabHost =
             message.tabHost ||
@@ -616,24 +898,20 @@
             fallbackUrlCount: allowedFallbackUrls.size,
             tabHost,
             tabWhitelisted: isHostWhitelisted(tabHost, settings.whitelistedHosts),
-            tabBlockedCount: tabMap ? tabMap.size : 0
+            tabBlockedCount: countPrimaryBlocked(tabMap)
           };
-        })();
-      }
+        }
 
-      case "UPDATE_SETTINGS": {
-        return (async () => {
+        case "UPDATE_SETTINGS": {
           settings = normalizeSettings({ ...settings, ...(message.patch || {}) });
           await browser.storage.local.set({ [SETTINGS_KEY]: settings });
           await pruneCacheIfNeeded();
-          await syncCacheMetadataFromDB();
+          refreshAllTrackedBadges();
           return { ok: true, settings, cacheStats };
-        })();
-      }
+        }
 
-      case "TOGGLE_HOST_WHITELIST": {
-        return (async () => {
-          const host = extractHostname("https://" + (message.host || "")) || (message.host || "").toLowerCase();
+        case "TOGGLE_HOST_WHITELIST": {
+          const host = sanitizeHost(message.host || "");
           if (!host) return { ok: false, error: "Invalid host" };
           const list = settings.whitelistedHosts.slice();
           const idx = list.indexOf(host);
@@ -647,24 +925,24 @@
           }
           settings = normalizeSettings({ ...settings, whitelistedHosts: list });
           await browser.storage.local.set({ [SETTINGS_KEY]: settings });
+          refreshAllTrackedBadges();
           return { ok: true, whitelisted, settings };
-        })();
-      }
+        }
 
-      case "CLEAR_CACHE": {
-        return clearCache().then((stats) => ({ ok: true, cacheStats: stats }));
-      }
+        case "CLEAR_CACHE": {
+          const stats = await clearCache();
+          return { ok: true, cacheStats: stats };
+        }
 
-      case "CLEAR_FALLBACK_URLS": {
-        return (async () => {
+        case "CLEAR_FALLBACK_URLS": {
           allowedFallbackUrls.clear();
           await browser.storage.local.remove(ALLOWED_URLS_KEY);
           return { ok: true, fallbackUrlCount: 0 };
-        })();
-      }
+        }
 
-      default:
-        return undefined;
-    }
+        default:
+          return undefined;
+      }
+    })();
   });
 })();

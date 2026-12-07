@@ -1,0 +1,240 @@
+{
+  "extName": {
+    "message": "Image Data Saver"
+  },
+  "extDescription": {
+    "message": "Keep small thumbnails, block heavy images until tapped, and reuse them from local cache. Built for Firefox & Android."
+  },
+  "placeholderTapWithSize": {
+    "message": "🖼 Tap to view image ($SIZE$)",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "placeholderTap": {
+    "message": "🖼 Tap to view image"
+  },
+  "placeholderLoading": {
+    "message": "⏳ Loading image..."
+  },
+  "placeholderRetry": {
+    "message": "⚠️ Load failed · Tap to retry"
+  },
+  "popupToggleAria": {
+    "message": "Enable extension"
+  },
+  "statusPaused": {
+    "message": "Paused (all images allowed)"
+  },
+  "statusSiteWhitelisted": {
+    "message": "Whitelisted on this site"
+  },
+  "statusBlockingAll": {
+    "message": "Blocking all images"
+  },
+  "statusBlockingOverKB": {
+    "message": "Blocking images over $KB$ KB",
+    "placeholders": {
+      "kb": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusUnavailable": {
+    "message": "Unable to read status"
+  },
+  "popupCurrentSite": {
+    "message": "Current site"
+  },
+  "popupNotWebPage": {
+    "message": "Not a web page"
+  },
+  "popupBlockedBadge": {
+    "message": "Blocked $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupWhitelistAdd": {
+    "message": "Allow all on this site"
+  },
+  "popupWhitelistRemove": {
+    "message": "Remove site exception"
+  },
+  "popupLoadAll": {
+    "message": "Load all images on page"
+  },
+  "popupLoadingAll": {
+    "message": "Loading images..."
+  },
+  "popupLoadedCount": {
+    "message": "Loaded $COUNT$ images",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupLoadedNone": {
+    "message": "No blocked images"
+  },
+  "popupReloadToRetry": {
+    "message": "Reload page and try again"
+  },
+  "popupThresholdLabel": {
+    "message": "Auto-allow thumbnails"
+  },
+  "popupThresholdAllBlocked": {
+    "message": "Block all"
+  },
+  "popupThresholdUpToKB": {
+    "message": "Up to $KB$ KB",
+    "placeholders": {
+      "kb": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupThresholdHint": {
+    "message": "Small thumbnails and icons within the limit load automatically."
+  },
+  "popupChipBlockAll": {
+    "message": "Block all"
+  },
+  "popupCacheLabel": {
+    "message": "Local image cache"
+  },
+  "popupCacheMeta": {
+    "message": "$COUNT$ items · $SIZE$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "size": {
+        "content": "$2"
+      }
+    }
+  },
+  "popupClearCache": {
+    "message": "Clear cache"
+  },
+  "popupOpenOptions": {
+    "message": "More settings (URL patterns · Whitelist · Cache limits)"
+  },
+  "optionsPageTitle": {
+    "message": "Image Data Saver - Settings"
+  },
+  "optionsHeading": {
+    "message": "Image Data Saver Settings"
+  },
+  "optionsSubtitle": {
+    "message": "Keep small thumbnails, block heavy images until tapped, and reuse loaded images from local cache."
+  },
+  "optionsSec1Title": {
+    "message": "1. Thumbnail & Size Threshold"
+  },
+  "optionsMaxSizeTitle": {
+    "message": "Max auto-allowed image size (KB)"
+  },
+  "optionsMaxSizeHint": {
+    "message": "Images up to this Content-Length load automatically as thumbnails/icons. Set to 0 to block all images. (Recommended: 50 KB)"
+  },
+  "optionsBlockUnknownTitle": {
+    "message": "Block images with unknown size (no Content-Length)"
+  },
+  "optionsBlockUnknownHint": {
+    "message": "Block images when the server omits file size headers."
+  },
+  "optionsAllowPatternsTitle": {
+    "message": "Auto-allow thumbnail URL patterns"
+  },
+  "optionsAllowPatternsHint": {
+    "message": "Immediately allow URLs matching the patterns below (e.g. /mini/, /thumb/) unless threshold is 0 KB."
+  },
+  "optionsPatternsListTitle": {
+    "message": "Thumbnail URL patterns (one per line)"
+  },
+  "optionsResetPatterns": {
+    "message": "Reset defaults"
+  },
+  "optionsPatternsListHint": {
+    "message": "Supports plain substrings (case-insensitive) or re:<regex> patterns."
+  },
+  "optionsSec2Title": {
+    "message": "2. Site Exceptions (Whitelist)"
+  },
+  "optionsSec2Hint": {
+    "message": "Images are never blocked on listed domains (including subdomains)."
+  },
+  "optionsHostPlaceholder": {
+    "message": "e.g. maps.google.com or example.com"
+  },
+  "optionsAddHost": {
+    "message": "Add"
+  },
+  "optionsDeleteHost": {
+    "message": "Remove"
+  },
+  "optionsHostEmpty": {
+    "message": "No whitelisted sites added."
+  },
+  "optionsSec3Title": {
+    "message": "3. Local Cache (IndexedDB) & Fallback List"
+  },
+  "optionsCacheMaxItems": {
+    "message": "Max cached images"
+  },
+  "optionsCacheMaxMB": {
+    "message": "Max cache size (MB)"
+  },
+  "optionsCacheStats": {
+    "message": "Cache: $COUNT$ items · $SIZE$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "size": {
+        "content": "$2"
+      }
+    }
+  },
+  "optionsClearCache": {
+    "message": "Clear image cache"
+  },
+  "optionsFallbackStats": {
+    "message": "CSP fallback allowed URLs: $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "optionsClearFallback": {
+    "message": "Reset fallback list"
+  },
+  "optionsSaveBtn": {
+    "message": "Save settings"
+  },
+  "toastInvalidHost": {
+    "message": "Please enter a valid domain."
+  },
+  "toastHostUpdated": {
+    "message": "Site exception list updated."
+  },
+  "toastPatternsReset": {
+    "message": "Default patterns restored. Click 'Save settings' to apply."
+  },
+  "toastCacheCleared": {
+    "message": "Image cache cleared."
+  },
+  "toastFallbackCleared": {
+    "message": "Fallback URL list reset."
+  },
+  "toastSaved": {
+    "message": "Settings saved."
+  }
+}

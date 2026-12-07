@@ -12,13 +12,15 @@
     "/thumbnails/",
     "_thumb",
     "-thumb",
-    "/avatar",
+    "/avatar/",
     "/avatars/",
-    "/icon",
+    "/icon/",
     "/icons/",
     "favicon",
-    "/emoji",
-    "/emoticon"
+    "/emoji/",
+    "/emojis/",
+    "/emoticon/",
+    "/emoticons/"
   ];
 
   const DEFAULT_SETTINGS = Object.freeze({
@@ -41,17 +43,26 @@
   function sanitizeHost(input) {
     if (!input || typeof input !== "string") return "";
     let trimmed = input.trim().toLowerCase();
-    if (!trimmed) return "";
+    if (!trimmed || /\s/.test(trimmed)) return "";
+
+    if (!trimmed.includes("://")) {
+      trimmed = trimmed.replace(/^\*\./, "").replace(/^\.+/, "");
+      if (!trimmed || trimmed === "*") return "";
+      trimmed = "https://" + trimmed;
+    }
+
     try {
-      if (trimmed.includes("://")) {
-        trimmed = new URL(trimmed).hostname.toLowerCase();
-      } else {
-        trimmed = trimmed.replace(/^\/+/, "").split(/[/?#]/)[0];
-      }
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      const host = parsed.hostname.toLowerCase().replace(/^\*\./, "").replace(/^\.+|\.+$/g, "");
+      if (!host) return "";
+      if (host.startsWith("[") && host.endsWith("]")) return host;
+      if (/[^a-z0-9.-]/.test(host)) return "";
+      if (host !== "localhost" && !host.includes(".")) return "";
+      return host;
     } catch (_) {
       return "";
     }
-    return trimmed.replace(/^\.+|\.+$/g, "");
   }
 
   function normalizePatterns(list) {

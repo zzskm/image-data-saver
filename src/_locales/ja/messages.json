@@ -1,0 +1,240 @@
+{
+  "extName": {
+    "message": "Image Data Saver"
+  },
+  "extDescription": {
+    "message": "小さなサムネイルはそのまま表示し、重い画像だけタップするまでブロック。読み込んだ画像はローカルキャッシュで再利用します。"
+  },
+  "placeholderTapWithSize": {
+    "message": "🖼 タップして画像を表示 ($SIZE$)",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "placeholderTap": {
+    "message": "🖼 タップして画像を表示"
+  },
+  "placeholderLoading": {
+    "message": "⏳ 画像を読み込み中..."
+  },
+  "placeholderRetry": {
+    "message": "⚠️ 読み込み失敗 · 再タップ"
+  },
+  "popupToggleAria": {
+    "message": "拡張機能を有効化"
+  },
+  "statusPaused": {
+    "message": "一時停止中（すべての画像を許可）"
+  },
+  "statusSiteWhitelisted": {
+    "message": "このサイトは例外許可中"
+  },
+  "statusBlockingAll": {
+    "message": "すべての画像をブロック中"
+  },
+  "statusBlockingOverKB": {
+    "message": "$KB$ KB 超の画像のみブロック中",
+    "placeholders": {
+      "kb": {
+        "content": "$1"
+      }
+    }
+  },
+  "statusUnavailable": {
+    "message": "状態を取得できません"
+  },
+  "popupCurrentSite": {
+    "message": "現在のサイト"
+  },
+  "popupNotWebPage": {
+    "message": "Webページではありません"
+  },
+  "popupBlockedBadge": {
+    "message": "ブロック $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupWhitelistAdd": {
+    "message": "このサイトを例外許可"
+  },
+  "popupWhitelistRemove": {
+    "message": "例外を解除（再びブロック）"
+  },
+  "popupLoadAll": {
+    "message": "このページの画像をすべて表示"
+  },
+  "popupLoadingAll": {
+    "message": "画像を読み込み中..."
+  },
+  "popupLoadedCount": {
+    "message": "$COUNT$ 件の画像を読み込みました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupLoadedNone": {
+    "message": "ブロックされた画像はありません"
+  },
+  "popupReloadToRetry": {
+    "message": "ページを再読み込みしてお試しください"
+  },
+  "popupThresholdLabel": {
+    "message": "サムネイル自動許可の上限"
+  },
+  "popupThresholdAllBlocked": {
+    "message": "すべてブロック"
+  },
+  "popupThresholdUpToKB": {
+    "message": "$KB$ KB 以下を許可",
+    "placeholders": {
+      "kb": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupThresholdHint": {
+    "message": "上限以下の小さなサムネイルやアイコンは自動で表示されます。"
+  },
+  "popupChipBlockAll": {
+    "message": "全ブロック"
+  },
+  "popupCacheLabel": {
+    "message": "ローカル画像キャッシュ"
+  },
+  "popupCacheMeta": {
+    "message": "$COUNT$ 件 · $SIZE$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "size": {
+        "content": "$2"
+      }
+    }
+  },
+  "popupClearCache": {
+    "message": "キャッシュ削除"
+  },
+  "popupOpenOptions": {
+    "message": "詳細設定（URLパターン・例外サイト・キャッシュ上限）"
+  },
+  "optionsPageTitle": {
+    "message": "Image Data Saver - 詳細設定"
+  },
+  "optionsHeading": {
+    "message": "Image Data Saver 設定"
+  },
+  "optionsSubtitle": {
+    "message": "小さなサムネイルは維持し、重い画像のみブロックしてローカルキャッシュで再利用します。"
+  },
+  "optionsSec1Title": {
+    "message": "1. サムネイル許可とサイズ上限"
+  },
+  "optionsMaxSizeTitle": {
+    "message": "自動許可する最大画像サイズ (KB)"
+  },
+  "optionsMaxSizeHint": {
+    "message": "レスポンスヘッダー (Content-Length) がこのサイズ以下の画像は自動表示します。0 に設定するとすべての画像をブロックします。（推奨: 50 KB）"
+  },
+  "optionsBlockUnknownTitle": {
+    "message": "サイズ不明 (Content-Length なし) の画像をブロック"
+  },
+  "optionsBlockUnknownHint": {
+    "message": "サーバーがファイルサイズを通知しない画像も標準でブロックします。"
+  },
+  "optionsAllowPatternsTitle": {
+    "message": "サムネイル URL パターンを自動許可"
+  },
+  "optionsAllowPatternsHint": {
+    "message": "以下のパターンを含む URL（例: /mini/、/thumb/）は上限が 0 KB でない限り自動許可します。"
+  },
+  "optionsPatternsListTitle": {
+    "message": "サムネイル許可 URL パターン（1行に1つ）"
+  },
+  "optionsResetPatterns": {
+    "message": "初期値に戻す"
+  },
+  "optionsPatternsListHint": {
+    "message": "部分一致文字列または re:正規表現 形式に対応しています。"
+  },
+  "optionsSec2Title": {
+    "message": "2. 例外サイト（ホワイトリスト）"
+  },
+  "optionsSec2Hint": {
+    "message": "登録したドメイン（サブドメインを含む）では画像をブロックしません。"
+  },
+  "optionsHostPlaceholder": {
+    "message": "例: maps.google.com または example.com"
+  },
+  "optionsAddHost": {
+    "message": "追加"
+  },
+  "optionsDeleteHost": {
+    "message": "削除"
+  },
+  "optionsHostEmpty": {
+    "message": "登録されている例外サイトはありません。"
+  },
+  "optionsSec3Title": {
+    "message": "3. ローカルキャッシュ (IndexedDB) & フォールバック一覧"
+  },
+  "optionsCacheMaxItems": {
+    "message": "最大キャッシュ件数"
+  },
+  "optionsCacheMaxMB": {
+    "message": "最大キャッシュ容量 (MB)"
+  },
+  "optionsCacheStats": {
+    "message": "キャッシュ: $COUNT$ 件 · $SIZE$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "size": {
+        "content": "$2"
+      }
+    }
+  },
+  "optionsClearCache": {
+    "message": "画像キャッシュを削除"
+  },
+  "optionsFallbackStats": {
+    "message": "CSP フォールバック許可 URL: $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "optionsClearFallback": {
+    "message": "一覧をリセット"
+  },
+  "optionsSaveBtn": {
+    "message": "設定を保存"
+  },
+  "toastInvalidHost": {
+    "message": "有効なドメインを入力してください。"
+  },
+  "toastHostUpdated": {
+    "message": "例外サイト一覧を更新しました。"
+  },
+  "toastPatternsReset": {
+    "message": "初期パターンを読み込みました。「設定を保存」を押して適用してください。"
+  },
+  "toastCacheCleared": {
+    "message": "画像キャッシュを削除しました。"
+  },
+  "toastFallbackCleared": {
+    "message": "フォールバック許可一覧をリセットしました。"
+  },
+  "toastSaved": {
+    "message": "設定を保存しました。"
+  }
+}
