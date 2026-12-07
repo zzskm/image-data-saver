@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Image Data Saver",
   "version": "1.0.0",
-  "description": "Save mobile data by keeping small thumbnails while blocking large images until tapped, with local IndexedDB caching for instant reuse.",
+  "description": "Save mobile data on Firefox & Firefox for Android: keep small thumbnails intact, block heavy images until tapped, and reuse loaded images from local cache.",
   "homepage_url": "https://github.com/zzskm/image-data-saver",
   "icons": {
     "48": "icons/icon-48.png",

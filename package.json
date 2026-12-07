@@ -6,7 +6,6 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "icons": "node scripts/generate-icons.mjs",
     "lint": "npx web-ext lint -s src",
     "build": "npx web-ext build -s src -a dist --overwrite-dest",
     "build:dev": "node scripts/build-dev.mjs",
