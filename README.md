@@ -1,19 +1,20 @@
 # Image Data Saver
 
-Keep small thumbnails visible, block heavy images until tapped, and reuse loaded images from a local on-device cache. Built for **Firefox** and **Firefox for Android**.
+Small thumbnails load as usual. Big images and videos wait for a tap, then stay on your device for next time. For **Firefox** and **Firefox for Android**.
+
+![Image Data Saver holding back the big images on an article](store/screenshots/01-held-back.png)
 
 - **AMO ID**: `image-data-saver@zzskm.github.io`
 - **License**: [MIT](LICENSE)
 
 ## Features
 
-- **Thumbnails stay, heavy images wait** — Checks `Content-Length` before downloading image bodies. Small thumbnails and icons (default `≤ 50 KB`) load normally; larger images show a tap-to-load placeholder with file size and format.
-- **Videos too** — `<video>` files (mp4, webm…) over the same limit become a tap-to-play placeholder. Small clips (up to 8 MB) are cached after the first tap; larger ones stream directly. Audio is never blocked. Can be turned off in Settings.
-- **Placeholders that keep the layout** — A placeholder takes the image's declared size when the page provides it, and a square (16:9 for videos) otherwise, so pages do not collapse into thin strips. Adapts to light and dark pages.
-- **Tap to load & cache locally** — Tapped images are stored in an on-device IndexedDB LRU cache (configurable count & MB limit) and restored with zero network traffic on revisit.
-- **Flexible controls** — Global ON/OFF, per-site whitelist, one-tap "Load everything on this page" (images and videos; videos load without autoplay), quick KB presets (`0 / 30 / 50 / 100 / 200 KB` or custom), and editable thumbnail URL patterns (`/mini/`, `/thumb/`, etc.) under Advanced. Settings save as you change them.
-- **Safe site compatibility** — Supports `<picture>` / `srcset` (`imageset`), redirect chains, and strict CSP fallback without modifying security headers; prevents link navigation when tapping blocked images; preserves site 404 fallbacks.
-- **Localized UI** — Built-in English, Korean (`ko`), and Japanese (`ja`) support.
+- **Small files load, big ones wait.** Anything up to your limit (50 KB by default) loads normally. Bigger images and videos show their size, like "1.8 MB · JPG", and load when you tap.
+- **The page keeps its shape.** Placeholders use the size the page gives, or a square (16:9 for videos) when it gives none. They follow light and dark pages.
+- **Load once, keep it.** Whatever you tap is cached on your device and opens next time with no data.
+- **Whole page in one tap.** The toolbar popup shows how much the page is holding back and loads it all. Videos never autoplay.
+- **Your rules.** Pause, always-load sites, a size limit, and thumbnail address patterns under Advanced. Settings save as you change them.
+- **English, Korean and Japanese.**
 
 ## Privacy & Permissions
 

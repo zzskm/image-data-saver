@@ -1,6 +1,6 @@
 {
   "extDescription": {
-    "message": "Keep small thumbnails, block heavy images until tapped, and reuse them from local cache. Built for Firefox & Android."
+    "message": "Small thumbnails load as usual. Big images and videos wait for a tap, then stay on your device for next time."
   },
   "placeholderTapWithSize": {
     "message": "Tap to view image ($SIZE$)",
