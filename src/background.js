@@ -19,27 +19,41 @@
 
   const DB_NAME = "ClickToLoadImageCache";
   const STORE_NAME = "images";
-  const DB_VERSION = 1;
+  // v2 adds a "size" index, so cache totals and pruning never read the image blobs.
+  const DB_VERSION = 2;
   const MAX_FALLBACK_URLS = 2000;
   const MAX_BLOCKED_PER_TAB = 500;
   const MAX_TRACKED_REQUESTS = 2000;
-  const IMAGE_RESOURCE_TYPES = ["image", "imageset"];
+  // "media" covers <video>/<audio>; the filter only ever blocks the video ones.
+  const BLOCKABLE_TYPES = ["image", "imageset", "media"];
+  // Tapped videos up to this size are downloaded whole and cached like images; larger ones
+  // (or unknown size) are streamed directly so playback starts right away.
+  const VIDEO_CACHE_MAX_BYTES = 8 * 1024 * 1024;
   const EXT_ORIGIN_PREFIX = browser.runtime.getURL("");
+  // Same hue as the popup's accent (theme.css --accent, light).
+  const BADGE_COLOR = "#3d6690";
+  const BADGE_FLUSH_MS = 150;
+  // LRU order only needs to be roughly right; rewriting a record on every view is not worth it.
+  const TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 
   let settings = normalizeSettings(DEFAULT_SETTINGS);
-  let cachedUrls = new Set();
+  let cachedUrls = new Map(); // url -> size in bytes
   let cacheStats = { count: 0, totalBytes: 0 };
   let allowedFallbackUrls = new Set();
 
   const tabAllowedUrls = new Map(); // tabId -> Set<string>
   const blockedByTab = new Map(); // tabId -> Map<string, BlockedEntry>
   const tabHostMap = new Map(); // tabId -> hostname
-  const initialUrlByRequestId = new Map(); // requestId -> initialUrl
+  const initialUrlByRequestId = new Map(); // requestId -> URL before the first redirect
+  const badgeTextByTab = new Map(); // tabId -> text last sent
+  const pendingBadgeTabs = new Set();
   const pendingFetchReferrers = new Map(); // url -> { referrer, count }
   const redirectFetchReferrers = new Map(); // requestId -> referrer
   const inFlightCachedFetches = new Map(); // url -> Promise<FetchResult>
 
   let referrerListenerAttached = false;
+  let blockingListenersAttached = false;
+  let badgeFlushTimer = 0;
   let dbPromise = null;
   let initCompleted = false;
 
@@ -49,9 +63,27 @@
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (e) => {
         const db = e.target.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          const store = db.createObjectStore(STORE_NAME, { keyPath: "url" });
+        const store = db.objectStoreNames.contains(STORE_NAME)
+          ? e.target.transaction.objectStore(STORE_NAME)
+          : db.createObjectStore(STORE_NAME, { keyPath: "url" });
+        if (!store.indexNames.contains("lastAccessed")) {
           store.createIndex("lastAccessed", "lastAccessed", { unique: false });
+        }
+        if (!store.indexNames.contains("size")) {
+          store.createIndex("size", "size", { unique: false });
+          if (e.oldVersion > 0) {
+            // A record without a numeric size would be missing from the index; fill it in once.
+            store.openCursor().onsuccess = (ev) => {
+              const cursor = ev.target.result;
+              if (!cursor) return;
+              const rec = cursor.value;
+              if (typeof rec.size !== "number") {
+                rec.size = rec.blob ? Number(rec.blob.size) || 0 : 0;
+                cursor.update(rec);
+              }
+              cursor.continue();
+            };
+          }
         }
       };
       req.onsuccess = () => {
@@ -72,22 +104,20 @@
   async function syncCacheMetadataFromDB() {
     try {
       const db = await openDB();
-      const nextSet = new Set();
-      let count = 0;
+      const next = new Map();
       let totalBytes = 0;
 
+      // A key cursor on the size index yields (size, url) without loading any blob.
       await new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, "readonly");
-        const store = tx.objectStore(STORE_NAME);
-        const cursorReq = store.openCursor();
+        const cursorReq = tx.objectStore(STORE_NAME).index("size").openKeyCursor();
 
         cursorReq.onsuccess = (e) => {
           const cursor = e.target.result;
           if (cursor) {
-            const rec = cursor.value;
-            nextSet.add(rec.url);
-            count++;
-            totalBytes += Number(rec.size || (rec.blob ? rec.blob.size : 0)) || 0;
+            const size = Number(cursor.key) || 0;
+            next.set(cursor.primaryKey, size);
+            totalBytes += size;
             cursor.continue();
           } else {
             resolve();
@@ -96,8 +126,8 @@
         cursorReq.onerror = () => reject(cursorReq.error);
       });
 
-      cachedUrls = nextSet;
-      cacheStats = { count, totalBytes };
+      cachedUrls = next;
+      cacheStats = { count: next.size, totalBytes };
     } catch (_) {
       // Keep current in-memory metadata if IndexedDB fails transiently.
     }
@@ -106,30 +136,31 @@
   async function getCachedImage(url, options) {
     const touch = !options || options.touch !== false;
     const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, touch ? "readwrite" : "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.get(url);
-
-      req.onsuccess = () => {
-        const record = req.result;
-        if (record && record.blob) {
-          if (touch) {
-            record.lastAccessed = Date.now();
-            store.put(record);
-          }
-          resolve({
-            blob: record.blob,
-            size: Number(record.size || record.blob.size) || 0,
-            contentType: record.contentType || record.blob.type || ""
-          });
-        } else {
-          cachedUrls.delete(url);
-          resolve(null);
-        }
-      };
+    const record = await new Promise((resolve, reject) => {
+      const req = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(url);
+      req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
+
+    if (!record || !record.blob) {
+      cachedUrls.delete(url);
+      return null;
+    }
+
+    if (touch && !(Date.now() - (record.lastAccessed || 0) < TOUCH_INTERVAL_MS)) {
+      try {
+        record.lastAccessed = Date.now();
+        db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).put(record);
+      } catch (_) {
+        // A missed touch only makes this entry look a little older to the pruner.
+      }
+    }
+
+    return {
+      blob: record.blob,
+      size: Number(record.size || record.blob.size) || 0,
+      contentType: record.contentType || record.blob.type || ""
+    };
   }
 
   async function saveImageToCache(url, blob, contentType) {
@@ -162,7 +193,7 @@
       tx.onerror = () => reject(tx.error);
     });
 
-    cachedUrls.add(url);
+    cachedUrls.set(url, size);
     cacheStats = {
       count: cacheStats.count + (existed ? 0 : 1),
       totalBytes: Math.max(0, cacheStats.totalBytes - previousSize + size)
@@ -189,39 +220,24 @@
     await new Promise((resolve, reject) => {
       const tx = targetDb.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      const index = store.index("lastAccessed");
-      const entries = [];
 
-      const cursorReq = index.openCursor();
+      // Oldest first; sizes come from memory, so no record (or blob) is read.
+      const cursorReq = store.index("lastAccessed").openKeyCursor();
       cursorReq.onsuccess = (e) => {
         const cursor = e.target.result;
-        if (cursor) {
-          const rec = cursor.value;
-          entries.push({
-            url: rec.url,
-            size: Number(rec.size || (rec.blob ? rec.blob.size : 0)) || 0
-          });
-          cursor.continue();
-        } else {
-          let totalCount = entries.length;
-          let totalBytes = entries.reduce((sum, item) => sum + item.size, 0);
-
-          for (const item of entries) {
-            if (totalCount <= maxItems && totalBytes <= maxBytes) break;
-            store.delete(item.url);
-            cachedUrls.delete(item.url);
-            totalCount--;
-            totalBytes -= item.size;
-          }
-
-          nextCount = totalCount;
-          nextBytes = Math.max(0, totalBytes);
-        }
+        if (!cursor || (nextCount <= maxItems && nextBytes <= maxBytes)) return;
+        const url = cursor.primaryKey;
+        store.delete(url);
+        nextBytes -= cachedUrls.get(url) || 0;
+        nextCount--;
+        cachedUrls.delete(url);
+        cursor.continue();
       };
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+    nextBytes = Math.max(0, nextBytes);
 
     cacheStats = { count: nextCount, totalBytes: nextBytes };
   }
@@ -239,6 +255,17 @@
     return cacheStats;
   }
 
+  function videoCacheLimitBytes() {
+    // Never let one video take more than a quarter of the cache.
+    return Math.min(VIDEO_CACHE_MAX_BYTES, Math.floor((settings.cacheMaxMB * 1024 * 1024) / 4));
+  }
+
+  function blockedSizeFor(tabId, url) {
+    const map = typeof tabId === "number" && tabId >= 0 ? blockedByTab.get(tabId) : null;
+    const entry = map ? map.get(url) : null;
+    return entry && typeof entry.sizeBytes === "number" ? entry.sizeBytes : null;
+  }
+
   function countPrimaryBlocked(map) {
     if (!map || map.size === 0) return 0;
     let count = 0;
@@ -246,6 +273,23 @@
       if (!entry.isAlias) count++;
     }
     return count;
+  }
+
+  // What the popup shows as held back: counts per kind, and the sizes servers reported.
+  function summarizeBlocked(map) {
+    const summary = { images: 0, videos: 0, bytes: 0, unknown: 0 };
+    if (!map) return summary;
+    for (const entry of map.values()) {
+      if (entry.isAlias) continue;
+      if (entry.kind === "media") summary.videos++;
+      else summary.images++;
+      if (typeof entry.sizeBytes === "number" && entry.sizeBytes >= 0) {
+        summary.bytes += entry.sizeBytes;
+      } else {
+        summary.unknown++;
+      }
+    }
+    return summary;
   }
 
   function removeBlockedUrlFromTab(tabId, url) {
@@ -312,6 +356,7 @@
     const ts = Date.now();
     map.set(primaryUrl, {
       reason: meta.reason,
+      kind: meta.kind || "image",
       sizeBytes: meta.sizeBytes ?? null,
       contentType: meta.contentType || "",
       ts,
@@ -322,6 +367,7 @@
     if (hasRedirectAlias) {
       map.set(url, {
         reason: meta.reason,
+        kind: meta.kind || "image",
         sizeBytes: meta.sizeBytes ?? null,
         contentType: meta.contentType || "",
         ts,
@@ -333,33 +379,43 @@
     updateTabBadge(tabId);
   }
 
-  function updateTabBadge(tabId) {
-    if (typeof tabId !== "number" || tabId < 0) return;
+  function quietly(maybePromise) {
+    if (maybePromise && typeof maybePromise.catch === "function") maybePromise.catch(() => {});
+  }
+
+  function writeTabBadge(tabId) {
     if (!browser.browserAction || !browser.browserAction.setBadgeText) return;
     try {
       const host = tabHostMap.get(tabId) || "";
       const whitelisted = isHostWhitelisted(host, settings.whitelistedHosts);
-      const map = blockedByTab.get(tabId);
-      const count = countPrimaryBlocked(map);
+      const count = countPrimaryBlocked(blockedByTab.get(tabId));
       const activeOnTab = settings.enabled && !whitelisted;
       const text = activeOnTab && count > 0 ? (count > 99 ? "99+" : String(count)) : "";
-
-      const maybePromise = browser.browserAction.setBadgeText({ tabId, text });
-      if (maybePromise && typeof maybePromise.catch === "function") {
-        maybePromise.catch(() => {});
-      }
-      if (text && browser.browserAction.setBadgeBackgroundColor) {
-        const bgPromise = browser.browserAction.setBadgeBackgroundColor({
-          tabId,
-          color: "#2563eb"
-        });
-        if (bgPromise && typeof bgPromise.catch === "function") {
-          bgPromise.catch(() => {});
-        }
-      }
+      if (badgeTextByTab.get(tabId) === text) return;
+      badgeTextByTab.set(tabId, text);
+      quietly(browser.browserAction.setBadgeText({ tabId, text }));
     } catch (_) {
       // Android Firefox may not implement badge APIs; ignore safely.
     }
+  }
+
+  function flushBadges() {
+    badgeFlushTimer = 0;
+    for (const tabId of pendingBadgeTabs) writeTabBadge(tabId);
+    pendingBadgeTabs.clear();
+  }
+
+  // A page can block hundreds of images in a second; send the badge at most every 150 ms.
+  function updateTabBadge(tabId) {
+    if (typeof tabId !== "number" || tabId < 0) return;
+    pendingBadgeTabs.add(tabId);
+    if (!badgeFlushTimer) badgeFlushTimer = setTimeout(flushBadges, BADGE_FLUSH_MS);
+  }
+
+  if (browser.browserAction && browser.browserAction.setBadgeBackgroundColor) {
+    try {
+      quietly(browser.browserAction.setBadgeBackgroundColor({ color: BADGE_COLOR }));
+    } catch (_) {}
   }
 
   function refreshAllTrackedBadges() {
@@ -417,28 +473,44 @@
     if (area !== "local") return;
     if (changes[SETTINGS_KEY] && changes[SETTINGS_KEY].newValue) {
       settings = normalizeSettings(changes[SETTINGS_KEY].newValue);
+      syncBlockingListeners();
       refreshAllTrackedBadges();
     }
   });
 
   // Track active tab hostnames & clean up per-tab maps.
-  browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  // Firefox clears a tab's own badge when it navigates, so forget what was last sent too.
+  function resetTabForNavigation(tabId) {
+    blockedByTab.delete(tabId);
+    tabAllowedUrls.delete(tabId);
+    badgeTextByTab.delete(tabId);
+    updateTabBadge(tabId);
+  }
+
+  function onTabUpdated(tabId, changeInfo, tab) {
     const url = changeInfo.url || (tab && tab.url);
     if (url) {
       const host = extractHostname(url);
       if (host) tabHostMap.set(tabId, host);
     }
     if (changeInfo.status === "loading" && changeInfo.url) {
-      blockedByTab.delete(tabId);
-      tabAllowedUrls.delete(tabId);
-      updateTabBadge(tabId);
+      resetTabForNavigation(tabId);
     }
-  });
+  }
+
+  // Title and favicon changes are not interesting; skip them when the filter is supported.
+  try {
+    browser.tabs.onUpdated.addListener(onTabUpdated, { properties: ["url", "status"] });
+  } catch (_) {
+    browser.tabs.onUpdated.addListener(onTabUpdated);
+  }
 
   browser.tabs.onRemoved.addListener((tabId) => {
     blockedByTab.delete(tabId);
     tabAllowedUrls.delete(tabId);
     tabHostMap.delete(tabId);
+    badgeTextByTab.delete(tabId);
+    pendingBadgeTabs.delete(tabId);
   });
 
   // Track top-level navigation early (before image requests start).
@@ -447,9 +519,7 @@
       if (details.tabId >= 0) {
         const host = extractHostname(details.url);
         if (host) tabHostMap.set(details.tabId, host);
-        blockedByTab.delete(details.tabId);
-        tabAllowedUrls.delete(details.tabId);
-        updateTabBadge(details.tabId);
+        resetTabForNavigation(details.tabId);
       }
     },
     { urls: ["<all_urls>"], types: ["main_frame"] }
@@ -504,35 +574,20 @@
     browser.webRequest.onErrorOccurred.removeListener(clearRedirectReferrer);
   }
 
-  function trackRequestInitialUrl(details) {
-    if (!details || !details.requestId || !details.url) return details ? details.url : "";
-    let initial = initialUrlByRequestId.get(details.requestId);
-    if (!initial) {
-      if (initialUrlByRequestId.size >= MAX_TRACKED_REQUESTS) {
-        const oldest = initialUrlByRequestId.keys().next().value;
-        if (oldest !== undefined) initialUrlByRequestId.delete(oldest);
-      }
-      initial = details.url;
-      initialUrlByRequestId.set(details.requestId, initial);
+  // Only redirected requests need their first URL remembered (the page refers to that one),
+  // so nothing is stored for the usual request that is never redirected.
+  function onBeforeRedirect(details) {
+    if (!details.requestId || initialUrlByRequestId.has(details.requestId)) return;
+    if (initialUrlByRequestId.size >= MAX_TRACKED_REQUESTS) {
+      const oldest = initialUrlByRequestId.keys().next().value;
+      if (oldest !== undefined) initialUrlByRequestId.delete(oldest);
     }
-    return initial;
+    initialUrlByRequestId.set(details.requestId, details.url);
   }
 
-  function cleanupTrackedRequest(details) {
-    if (details && details.requestId) {
-      initialUrlByRequestId.delete(details.requestId);
-    }
+  function initialUrlFor(details) {
+    return initialUrlByRequestId.get(details.requestId) || details.url;
   }
-
-  browser.webRequest.onCompleted.addListener(cleanupTrackedRequest, {
-    urls: ["<all_urls>"],
-    types: IMAGE_RESOURCE_TYPES
-  });
-
-  browser.webRequest.onErrorOccurred.addListener(cleanupTrackedRequest, {
-    urls: ["<all_urls>"],
-    types: IMAGE_RESOURCE_TYPES
-  });
 
   function evaluateBeforeRequest(details) {
     if (details.tabId === -1) return { cancel: false };
@@ -540,10 +595,11 @@
       return { cancel: false };
     }
 
-    const initialUrl = trackRequestInitialUrl(details);
+    const initialUrl = initialUrlFor(details);
     const pageHost = getTabHost(details);
     const decision = decideOnBeforeRequest({
       url: details.url,
+      resourceType: details.type,
       pageHost,
       settings,
       cachedUrls,
@@ -558,6 +614,7 @@
         details.url,
         {
           reason: decision.reason,
+          kind: details.type === "media" ? "media" : "image",
           sizeBytes: null,
           contentType: ""
         },
@@ -575,10 +632,11 @@
       return { cancel: false };
     }
 
-    const initialUrl = trackRequestInitialUrl(details);
+    const initialUrl = initialUrlFor(details);
     const pageHost = getTabHost(details);
     const decision = decideOnHeadersReceived({
       url: details.url,
+      resourceType: details.type,
       pageHost,
       statusCode: details.statusCode,
       responseHeaders: details.responseHeaders,
@@ -594,6 +652,7 @@
         details.url,
         {
           reason: decision.reason,
+          kind: details.type === "media" ? "media" : "image",
           sizeBytes: decision.sizeBytes,
           contentType: decision.contentType
         },
@@ -606,30 +665,58 @@
   }
 
   // Stage 1: onBeforeRequest — instant cancel for cached images or block-all mode (0 bytes).
-  browser.webRequest.onBeforeRequest.addListener(
-    (details) => {
-      if (!initCompleted) {
-        return initPromise.then(() => evaluateBeforeRequest(details));
-      }
-      return evaluateBeforeRequest(details);
-    },
-    { urls: ["<all_urls>"], types: IMAGE_RESOURCE_TYPES },
-    ["blocking"]
-  );
+  function onBeforeRequestBlocking(details) {
+    if (!initCompleted) {
+      return initPromise.then(() => evaluateBeforeRequest(details));
+    }
+    return evaluateBeforeRequest(details);
+  }
 
   // Stage 2: onHeadersReceived — inspect Content-Length before body download.
-  browser.webRequest.onHeadersReceived.addListener(
-    (details) => {
-      if (!initCompleted) {
-        return initPromise.then(() => evaluateHeadersReceived(details));
-      }
-      return evaluateHeadersReceived(details);
-    },
-    { urls: ["<all_urls>"], types: IMAGE_RESOURCE_TYPES },
-    ["blocking", "responseHeaders"]
-  );
+  function onHeadersReceivedBlocking(details) {
+    if (!initCompleted) {
+      return initPromise.then(() => evaluateHeadersReceived(details));
+    }
+    return evaluateHeadersReceived(details);
+  }
 
-  async function performNetworkFetch(url, referrer) {
+  // A blocking listener makes Firefox wait on this add-on for every image and video.
+  // While paused there is nothing to decide, so the listeners are detached entirely.
+  function syncBlockingListeners() {
+    const want = !initCompleted || settings.enabled;
+    if (want === blockingListenersAttached) return;
+    blockingListenersAttached = want;
+    const filter = { urls: ["<all_urls>"], types: BLOCKABLE_TYPES };
+    if (want) {
+      browser.webRequest.onBeforeRedirect.addListener(onBeforeRedirect, filter);
+      browser.webRequest.onBeforeRequest.addListener(onBeforeRequestBlocking, filter, ["blocking"]);
+      browser.webRequest.onHeadersReceived.addListener(onHeadersReceivedBlocking, filter, [
+        "blocking",
+        "responseHeaders"
+      ]);
+    } else {
+      browser.webRequest.onBeforeRedirect.removeListener(onBeforeRedirect);
+      browser.webRequest.onBeforeRequest.removeListener(onBeforeRequestBlocking);
+      browser.webRequest.onHeadersReceived.removeListener(onHeadersReceivedBlocking);
+      initialUrlByRequestId.clear();
+    }
+  }
+
+  // Attached before settings load, so requests made during startup are still checked.
+  syncBlockingListeners();
+  initPromise.then(syncBlockingListeners);
+
+  function responseTotalSize(response) {
+    const range = response.headers.get("content-range");
+    if (range !== null) {
+      const m = /\/\s*(\d+)\s*$/.exec(range);
+      return m ? parseInt(m[1], 10) : null;
+    }
+    const length = parseInt(response.headers.get("content-length") || "", 10);
+    return Number.isFinite(length) && length >= 0 ? length : null;
+  }
+
+  async function performNetworkFetch(url, referrer, maxBytes) {
     const existingRef = pendingFetchReferrers.get(url);
     if (existingRef) {
       existingRef.count++;
@@ -638,10 +725,12 @@
       ensureReferrerListener();
     }
 
+    const controller = maxBytes ? new AbortController() : null;
     try {
       const response = await fetch(url, {
         credentials: "include",
-        cache: "default"
+        cache: "default",
+        signal: controller ? controller.signal : undefined
       });
 
       if (!response.ok) {
@@ -662,6 +751,15 @@
           error: "Received HTML instead of image",
           fallbackSuggested: true
         };
+      }
+
+      if (maxBytes) {
+        const total = responseTotalSize(response);
+        if (total === null || total > maxBytes) {
+          // Too big (or unknown) to hold in memory and cache: let the page stream it instead.
+          controller.abort();
+          return { ok: false, error: "Too large to cache", direct: true };
+        }
       }
 
       const blob = await response.blob();
@@ -700,6 +798,7 @@
 
   async function fetchAndCacheImage(url, referrer, options) {
     const isIncognito = Boolean(options && options.incognito);
+    const maxBytes = (options && options.maxBytes) || 0;
     const cached = await getCachedImage(url, { touch: !isIncognito });
     if (cached && cached.blob) {
       return {
@@ -713,14 +812,14 @@
 
     // Never persist private browsing images to permanent IndexedDB storage.
     if (isIncognito) {
-      return performNetworkFetch(url, referrer);
+      return performNetworkFetch(url, referrer, maxBytes);
     }
 
     const inflight = inFlightCachedFetches.get(url);
     if (inflight) return inflight;
 
     const task = (async () => {
-      const res = await performNetworkFetch(url, referrer);
+      const res = await performNetworkFetch(url, referrer, maxBytes);
       if (res && res.ok && res.blob) {
         try {
           await saveImageToCache(url, res.blob, res.contentType);
@@ -800,6 +899,7 @@
                 return {
                   blocked: true,
                   reason: meta.reason,
+                  kind: meta.kind || "image",
                   url: resolvedUrl,
                   sizeBytes: meta.sizeBytes,
                   contentType: meta.contentType
@@ -813,10 +913,20 @@
 
         case "FETCH_AND_CACHE_IMAGE": {
           if (!message.url) return { ok: false, error: "Missing URL" };
+          const options = { incognito: isIncognito };
+          if (message.kind === "video" && !cachedUrls.has(message.url)) {
+            const limit = videoCacheLimitBytes();
+            const knownSize = blockedSizeFor(tabId, message.url);
+            // Private windows never cache, so there is nothing to gain from downloading first.
+            if (isIncognito || (knownSize !== null && knownSize > limit)) {
+              return { ok: false, direct: true };
+            }
+            options.maxBytes = limit;
+          }
           const res = await fetchAndCacheImage(
             message.url,
             message.referrer || (sender && sender.url) || "",
-            { incognito: isIncognito }
+            options
           );
           if (res && res.ok && tabId >= 0) {
             if (removeBlockedUrlFromTab(tabId, message.url)) {
@@ -877,13 +987,15 @@
           }
 
           const releasedPrimaryUrls = [];
+          const releasedVideoUrls = [];
           for (const [u, entry] of map.entries()) {
             set.add(u);
-            if (!entry.isAlias) releasedPrimaryUrls.push(u);
+            if (entry.isAlias) continue;
+            (entry.kind === "media" ? releasedVideoUrls : releasedPrimaryUrls).push(u);
           }
           blockedByTab.delete(targetTabId);
           updateTabBadge(targetTabId);
-          return { ok: true, allowedUrls: releasedPrimaryUrls };
+          return { ok: true, allowedUrls: releasedPrimaryUrls, videoUrls: releasedVideoUrls };
         }
 
         case "GET_STATUS": {
@@ -898,12 +1010,13 @@
             fallbackUrlCount: allowedFallbackUrls.size,
             tabHost,
             tabWhitelisted: isHostWhitelisted(tabHost, settings.whitelistedHosts),
-            tabBlockedCount: countPrimaryBlocked(tabMap)
+            tabBlocked: summarizeBlocked(tabMap)
           };
         }
 
         case "UPDATE_SETTINGS": {
           settings = normalizeSettings({ ...settings, ...(message.patch || {}) });
+          syncBlockingListeners();
           await browser.storage.local.set({ [SETTINGS_KEY]: settings });
           await pruneCacheIfNeeded();
           refreshAllTrackedBadges();

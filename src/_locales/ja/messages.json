@@ -1,12 +1,9 @@
 {
-  "extName": {
-    "message": "Image Data Saver"
-  },
   "extDescription": {
     "message": "小さなサムネイルはそのまま表示し、重い画像だけタップするまでブロック。読み込んだ画像はローカルキャッシュで再利用します。"
   },
   "placeholderTapWithSize": {
-    "message": "🖼 タップして画像を表示 ($SIZE$)",
+    "message": "タップして画像を表示 ($SIZE$)",
     "placeholders": {
       "size": {
         "content": "$1"
@@ -14,28 +11,51 @@
     }
   },
   "placeholderTap": {
-    "message": "🖼 タップして画像を表示"
+    "message": "タップして画像を表示"
   },
   "placeholderLoading": {
-    "message": "⏳ 画像を読み込み中..."
+    "message": "画像を読み込み中…"
   },
   "placeholderRetry": {
-    "message": "⚠️ 読み込み失敗 · 再タップ"
+    "message": "読み込めませんでした。タップで再試行します。"
+  },
+  "placeholderVideoTapWithSize": {
+    "message": "タップして動画を再生 ($SIZE$)",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "placeholderVideoTap": {
+    "message": "タップして動画を再生"
+  },
+  "phTapImage": {
+    "message": "タップして画像を表示"
+  },
+  "phTapVideo": {
+    "message": "タップして動画を再生"
+  },
+  "phLoading": {
+    "message": "読み込み中…"
+  },
+  "phRetry": {
+    "message": "読み込めませんでした。もう一度タップ"
   },
   "popupToggleAria": {
     "message": "拡張機能を有効化"
   },
   "statusPaused": {
-    "message": "一時停止中（すべての画像を許可）"
+    "message": "一時停止中。新しく開くページはすべて読み込みます。"
   },
   "statusSiteWhitelisted": {
-    "message": "このサイトは例外許可中"
+    "message": "このサイトではすべて読み込みます"
   },
   "statusBlockingAll": {
-    "message": "すべての画像をブロック中"
+    "message": "すべての画像をタップするまで保留します"
   },
   "statusBlockingOverKB": {
-    "message": "$KB$ KB 超の画像のみブロック中",
+    "message": "$KB$ KB を超える画像はタップするまで保留します",
     "placeholders": {
       "kb": {
         "content": "$1"
@@ -43,73 +63,37 @@
     }
   },
   "statusUnavailable": {
-    "message": "状態を取得できません"
-  },
-  "popupCurrentSite": {
-    "message": "現在のサイト"
+    "message": "問題が発生しました。このパネルを閉じて開き直してください。"
   },
   "popupNotWebPage": {
-    "message": "Webページではありません"
-  },
-  "popupBlockedBadge": {
-    "message": "ブロック $COUNT$",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      }
-    }
+    "message": "Web ページではありません"
   },
   "popupWhitelistAdd": {
-    "message": "このサイトを例外許可"
+    "message": "このサイトでは常にすべて読み込む"
   },
   "popupWhitelistRemove": {
-    "message": "例外を解除（再びブロック）"
+    "message": "このサイトでも再び保留する"
   },
   "popupLoadAll": {
-    "message": "このページの画像をすべて表示"
+    "message": "このページをすべて読み込む"
   },
   "popupLoadingAll": {
-    "message": "画像を読み込み中..."
-  },
-  "popupLoadedCount": {
-    "message": "$COUNT$ 件の画像を読み込みました",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      }
-    }
+    "message": "読み込み中…"
   },
   "popupLoadedNone": {
-    "message": "ブロックされた画像はありません"
+    "message": "保留中の項目はありません"
   },
   "popupReloadToRetry": {
-    "message": "ページを再読み込みしてお試しください"
+    "message": "ページに接続できませんでした。再読み込みしてもう一度お試しください。"
   },
   "popupThresholdLabel": {
-    "message": "サムネイル自動許可の上限"
-  },
-  "popupThresholdAllBlocked": {
-    "message": "すべてブロック"
-  },
-  "popupThresholdUpToKB": {
-    "message": "$KB$ KB 以下を許可",
-    "placeholders": {
-      "kb": {
-        "content": "$1"
-      }
-    }
-  },
-  "popupThresholdHint": {
-    "message": "上限以下の小さなサムネイルやアイコンは自動で表示されます。"
-  },
-  "popupChipBlockAll": {
-    "message": "全ブロック"
+    "message": "自動で読み込むサイズ"
   },
   "popupCacheLabel": {
-    "message": "ローカル画像キャッシュ"
+    "message": "端末に保管済み"
   },
   "popupCacheMeta": {
-    "message": "$COUNT$ 件 · $SIZE$",
+    "message": "$COUNT$ 件、$SIZE$",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -120,58 +104,61 @@
     }
   },
   "popupClearCache": {
-    "message": "キャッシュ削除"
+    "message": "削除"
   },
   "popupOpenOptions": {
-    "message": "詳細設定（URLパターン・例外サイト・キャッシュ上限）"
+    "message": "すべての設定"
   },
   "optionsPageTitle": {
-    "message": "Image Data Saver - 詳細設定"
+    "message": "Image Data Saver の設定"
   },
   "optionsHeading": {
-    "message": "Image Data Saver 設定"
-  },
-  "optionsSubtitle": {
-    "message": "小さなサムネイルは維持し、重い画像のみブロックしてローカルキャッシュで再利用します。"
+    "message": "Image Data Saver の設定"
   },
   "optionsSec1Title": {
-    "message": "1. サムネイル許可とサイズ上限"
+    "message": "サイズの上限"
   },
   "optionsMaxSizeTitle": {
-    "message": "自動許可する最大画像サイズ (KB)"
+    "message": "自動で読み込むサイズ"
   },
   "optionsMaxSizeHint": {
-    "message": "レスポンスヘッダー (Content-Length) がこのサイズ以下の画像は自動表示します。0 に設定するとすべての画像をブロックします。（推奨: 50 KB）"
+    "message": "これより大きい画像はタップするまで保留します。0 にするとすべての画像を保留します。50 KB ならほとんどのサムネイルとアイコンはそのまま表示されます。"
   },
   "optionsBlockUnknownTitle": {
-    "message": "サイズ不明 (Content-Length なし) の画像をブロック"
+    "message": "サイズ不明の画像も保留"
   },
   "optionsBlockUnknownHint": {
-    "message": "サーバーがファイルサイズを通知しない画像も標準でブロックします。"
+    "message": "画像を送る前にサイズを知らせないサーバーがあります。"
+  },
+  "optionsBlockVideosTitle": {
+    "message": "大きな動画も保留 (mp4, webm)"
+  },
+  "optionsBlockVideosHint": {
+    "message": "上限を超える動画はタップすると再生されます。音声は保留しません。"
   },
   "optionsAllowPatternsTitle": {
-    "message": "サムネイル URL パターンを自動許可"
+    "message": "アドレスがサムネイルらしい画像は常に読み込む"
   },
   "optionsAllowPatternsHint": {
-    "message": "以下のパターンを含む URL（例: /mini/、/thumb/）は上限が 0 KB でない限り自動許可します。"
+    "message": "下のリストをサイズに関係なく使います。上限が 0 のときは使いません。"
   },
   "optionsPatternsListTitle": {
-    "message": "サムネイル許可 URL パターン（1行に1つ）"
+    "message": "サムネイルのアドレス"
   },
   "optionsResetPatterns": {
     "message": "初期値に戻す"
   },
   "optionsPatternsListHint": {
-    "message": "部分一致文字列または re:正規表現 形式に対応しています。"
+    "message": "1 行に 1 つ。アドレスのどこかに含まれていれば一致します。正規表現は re: で始めます。"
   },
   "optionsSec2Title": {
-    "message": "2. 例外サイト（ホワイトリスト）"
+    "message": "常に読み込むサイト"
   },
   "optionsSec2Hint": {
-    "message": "登録したドメイン（サブドメインを含む）では画像をブロックしません。"
+    "message": "これらのサイトとサブドメインでは何も保留しません。"
   },
   "optionsHostPlaceholder": {
-    "message": "例: maps.google.com または example.com"
+    "message": "news.example.com"
   },
   "optionsAddHost": {
     "message": "追加"
@@ -180,19 +167,19 @@
     "message": "削除"
   },
   "optionsHostEmpty": {
-    "message": "登録されている例外サイトはありません。"
+    "message": "まだありません。ツールバーのボタンから今のサイトを追加することもできます。"
   },
   "optionsSec3Title": {
-    "message": "3. ローカルキャッシュ (IndexedDB) & フォールバック一覧"
+    "message": "端末への保管"
   },
   "optionsCacheMaxItems": {
-    "message": "最大キャッシュ件数"
+    "message": "最大ファイル数"
   },
   "optionsCacheMaxMB": {
-    "message": "最大キャッシュ容量 (MB)"
+    "message": "最大容量 (MB)"
   },
   "optionsCacheStats": {
-    "message": "キャッシュ: $COUNT$ 件 · $SIZE$",
+    "message": "$COUNT$ 件、$SIZE$",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -203,10 +190,10 @@
     }
   },
   "optionsClearCache": {
-    "message": "画像キャッシュを削除"
+    "message": "保管したファイルを削除"
   },
   "optionsFallbackStats": {
-    "message": "CSP フォールバック許可 URL: $COUNT$ 件",
+    "message": "サイズを確認せずに読み込む画像: $COUNT$ 件",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -214,27 +201,182 @@
     }
   },
   "optionsClearFallback": {
-    "message": "一覧をリセット"
-  },
-  "optionsSaveBtn": {
-    "message": "設定を保存"
+    "message": "再び確認する"
   },
   "toastInvalidHost": {
-    "message": "有効なドメインを入力してください。"
+    "message": "example.com のような形式で入力してください。"
   },
   "toastHostUpdated": {
-    "message": "例外サイト一覧を更新しました。"
+    "message": "サイトのリストを保存しました。"
   },
   "toastPatternsReset": {
-    "message": "初期パターンを読み込みました。「設定を保存」を押して適用してください。"
+    "message": "既定のリストに戻しました。"
   },
   "toastCacheCleared": {
-    "message": "画像キャッシュを削除しました。"
+    "message": "保管したファイルを削除しました。"
   },
   "toastFallbackCleared": {
-    "message": "フォールバック許可一覧をリセットしました。"
+    "message": "リストを消去しました。これらの画像も再びサイズを確認します。"
   },
   "toastSaved": {
-    "message": "設定を保存しました。"
+    "message": "保存しました。"
+  },
+  "statusBlockingAllWithVideos": {
+    "message": "すべての画像と動画をタップするまで保留します"
+  },
+  "statusBlockingOverKBWithVideos": {
+    "message": "$KB$ KB を超える画像と動画はタップするまで保留します",
+    "placeholders": {
+      "kb": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldNone": {
+    "message": "このページで保留しているものはありません"
+  },
+  "popupHeldWeight": {
+    "message": "$SIZE$ を保留中",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldWeightAtLeast": {
+    "message": "少なくとも $SIZE$ を保留中",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldList": {
+    "message": "$LIST$ を保留中",
+    "placeholders": {
+      "list": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldImages": {
+    "message": "画像 $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldImagesOne": {
+    "message": "画像 1 件"
+  },
+  "popupHeldVideos": {
+    "message": "動画 $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldVideosOne": {
+    "message": "動画 1 件"
+  },
+  "popupHeldUnknown": {
+    "message": "うち $COUNT$ 件はサイズ不明",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupCacheMetaOne": {
+    "message": "1 件、$SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$2"
+      }
+    }
+  },
+  "popupCacheEmpty": {
+    "message": "まだ保管したものはありません"
+  },
+  "confirmClear": {
+    "message": "もう一度押すと $SIZE$ を削除",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "optionsHostLabel": {
+    "message": "サイトを追加"
+  },
+  "optionsDeleteHostAria": {
+    "message": "$HOST$ を削除",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "optionsHostRemoved": {
+    "message": "$HOST$ を削除しました。",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "optionsUndo": {
+    "message": "元に戻す"
+  },
+  "optionsCacheHint": {
+    "message": "タップした画像と短い動画をここに保管し、次回は通信なしで表示します。いっぱいになると古いものから削除します。"
+  },
+  "optionsCacheStatsOne": {
+    "message": "1 件、$SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$2"
+      }
+    }
+  },
+  "optionsFallbackHint": {
+    "message": "サイトが保管したコピーを拒否するため、サイトから直接読み込みます。"
+  },
+  "toastSaveFailed": {
+    "message": "保存できませんでした。ページを再読み込みしてもう一度お試しください。"
+  },
+  "toastLoadFailed": {
+    "message": "設定を読み込めませんでした。ページを再読み込みしてください。"
+  },
+  "popupListSeparator": {
+    "message": "、",
+    "description": "Joins counts such as '5 images' and '2 videos'. Keep any trailing space."
+  },
+  "optionsAdvancedTitle": {
+    "message": "詳細設定"
+  },
+  "optionsAutosaveNote": {
+    "message": "変更はすぐに保存されます。"
+  },
+  "toastPatternsAlreadyDefault": {
+    "message": "すでに既定のリストです。"
+  },
+  "popupLoadList": {
+    "message": "$LIST$を読み込む",
+    "placeholders": {
+      "list": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupLoadedList": {
+    "message": "$LIST$を読み込みました",
+    "placeholders": {
+      "list": {
+        "content": "$1"
+      }
+    }
   }
 }

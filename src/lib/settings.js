@@ -30,6 +30,8 @@
     maxAllowedSizeKB: 50,
     // Block images when server omits Content-Length (unless matched as thumbnail URL).
     blockUnknownSize: true,
+    // Apply the same size limit to <video> files (mp4, webm...). Audio is never blocked.
+    blockVideos: true,
     // Allow images matching thumbnail URL patterns without blocking.
     allowThumbnailPatterns: true,
     thumbnailPatterns: DEFAULT_THUMBNAIL_PATTERNS.slice(),
@@ -116,6 +118,8 @@
         typeof src.blockUnknownSize === "boolean"
           ? src.blockUnknownSize
           : DEFAULT_SETTINGS.blockUnknownSize,
+      blockVideos:
+        typeof src.blockVideos === "boolean" ? src.blockVideos : DEFAULT_SETTINGS.blockVideos,
       allowThumbnailPatterns:
         typeof src.allowThumbnailPatterns === "boolean"
           ? src.allowThumbnailPatterns

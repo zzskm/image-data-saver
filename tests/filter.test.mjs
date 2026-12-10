@@ -10,6 +10,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CTLSettings = require("../src/lib/settings.js");
 const CTLFilter = require("../src/lib/filter.js");
 const CTLI18n = require("../src/lib/i18n.js");
+const CTLPlaceholder = require("../src/lib/placeholder.js");
+
+function mediaHeaders(decisionArgs) {
+  const settings = CTLSettings.normalizeSettings(CTLSettings.DEFAULT_SETTINGS);
+  return CTLFilter.decideOnHeadersReceived({
+    resourceType: "media",
+    pageHost: "aagag.com",
+    statusCode: 206,
+    settings,
+    allowedFallbackUrls: new Set(),
+    tabAllowedUrls: new Set(),
+    ...decisionArgs
+  });
+}
 
 test("aagag.com mobile thumbnail (/mini/, ~2.9 KB) is allowed without blocking", () => {
   const settings = CTLSettings.normalizeSettings(CTLSettings.DEFAULT_SETTINGS);
@@ -251,5 +265,195 @@ test("all _locales (en, ko, ja) define identical message keys and i18n fallback 
   assert.deepEqual(Object.keys(ko).sort(), enKeys);
   assert.deepEqual(Object.keys(ja).sort(), enKeys);
 
-  assert.equal(CTLI18n.t("placeholderTapWithSize", ["167 KB"]), "🖼 Tap to view image (167 KB)");
+  assert.equal(CTLI18n.t("placeholderTapWithSize", ["167 KB"]), "Tap to view image (167 KB)");
+});
+
+test("video (media) requests defer to headers, even in block-all mode", () => {
+  for (const maxAllowedSizeKB of [50, 0]) {
+    const settings = CTLSettings.normalizeSettings({ maxAllowedSizeKB });
+    const before = CTLFilter.decideOnBeforeRequest({
+      url: "https://i.aagag.com/o/clip.mp4",
+      resourceType: "media",
+      pageHost: "aagag.com",
+      settings,
+      cachedUrls: new Set(),
+      allowedFallbackUrls: new Set(),
+      tabAllowedUrls: new Set()
+    });
+    assert.equal(before.action, "defer");
+    assert.equal(before.reason, "check_media");
+  }
+});
+
+test("cached video is canceled at onBeforeRequest so the local copy is used", () => {
+  const settings = CTLSettings.normalizeSettings(CTLSettings.DEFAULT_SETTINGS);
+  const url = "https://i.aagag.com/o/clip.mp4";
+  const before = CTLFilter.decideOnBeforeRequest({
+    url,
+    resourceType: "media",
+    pageHost: "aagag.com",
+    settings,
+    cachedUrls: new Set([url]),
+    allowedFallbackUrls: new Set(),
+    tabAllowedUrls: new Set()
+  });
+  assert.equal(before.action, "cancel");
+  assert.equal(before.reason, "cached");
+});
+
+test("206 video response is sized by Content-Range total, not the chunk length", () => {
+  const res = mediaHeaders({
+    url: "https://i.aagag.com/o/clip.mp4",
+    responseHeaders: [
+      { name: "Content-Type", value: "video/mp4" },
+      { name: "Content-Length", value: "1024" },
+      { name: "Content-Range", value: "bytes 0-1023/5242880" }
+    ]
+  });
+  assert.equal(res.action, "cancel");
+  assert.equal(res.reason, "size_exceeded");
+  assert.equal(res.sizeBytes, 5242880);
+
+  const small = mediaHeaders({
+    url: "https://i.aagag.com/o/tiny.webm",
+    responseHeaders: [
+      { name: "Content-Type", value: "video/webm" },
+      { name: "Content-Range", value: "bytes 0-30000/30001" }
+    ]
+  });
+  assert.equal(small.action, "allow");
+  assert.equal(small.reason, "under_size_limit");
+});
+
+test("audio, subtitles and generic files without a video extension are never blocked", () => {
+  const big = [{ name: "Content-Length", value: "9000000" }];
+  const audio = mediaHeaders({
+    url: "https://cdn.example.com/podcast.mp3",
+    responseHeaders: [{ name: "Content-Type", value: "audio/mpeg" }, ...big]
+  });
+  assert.equal(audio.action, "allow");
+  assert.equal(audio.reason, "not_video");
+
+  const vtt = mediaHeaders({
+    url: "https://cdn.example.com/subs.vtt",
+    responseHeaders: [{ name: "Content-Type", value: "text/vtt" }, ...big]
+  });
+  assert.equal(vtt.action, "allow");
+
+  const octetAudio = mediaHeaders({
+    url: "https://cdn.example.com/stream/12345",
+    responseHeaders: [{ name: "Content-Type", value: "application/octet-stream" }, ...big]
+  });
+  assert.equal(octetAudio.action, "allow");
+
+  const octetVideo = mediaHeaders({
+    url: "https://cdn.example.com/files/clip.MP4?token=abc",
+    responseHeaders: [{ name: "Content-Type", value: "application/octet-stream" }, ...big]
+  });
+  assert.equal(octetVideo.action, "cancel");
+  assert.equal(octetVideo.reason, "size_exceeded");
+});
+
+test("blockVideos=false lets every media request through", () => {
+  const settings = CTLSettings.normalizeSettings({ blockVideos: false });
+  assert.equal(settings.blockVideos, false);
+  assert.equal(CTLSettings.normalizeSettings({}).blockVideos, true);
+
+  const before = CTLFilter.decideOnBeforeRequest({
+    url: "https://i.aagag.com/o/clip.mp4",
+    resourceType: "media",
+    pageHost: "aagag.com",
+    settings,
+    cachedUrls: new Set(),
+    allowedFallbackUrls: new Set(),
+    tabAllowedUrls: new Set()
+  });
+  assert.equal(before.action, "allow");
+  assert.equal(before.reason, "videos_not_blocked");
+
+  const headers = mediaHeaders({
+    url: "https://i.aagag.com/o/clip.mp4",
+    settings,
+    responseHeaders: [
+      { name: "Content-Type", value: "video/mp4" },
+      { name: "Content-Length", value: "9000000" }
+    ]
+  });
+  assert.equal(headers.action, "allow");
+});
+
+test("parseTotalSize handles Content-Range with unknown total", () => {
+  assert.equal(
+    CTLFilter.parseTotalSize([{ name: "Content-Range", value: "bytes 0-1023/*" }]),
+    null
+  );
+  assert.equal(CTLFilter.parseTotalSize([{ name: "content-length", value: "2048" }]), 2048);
+  assert.equal(CTLFilter.parseTotalSize([]), null);
+});
+
+test("placeholder natural size: square by default, declared ratio when both sides are known", () => {
+  assert.deepEqual(CTLPlaceholder.resolveIntrinsicSize("image", null, null), {
+    width: 320,
+    height: 320,
+    known: false
+  });
+  assert.deepEqual(CTLPlaceholder.resolveIntrinsicSize("image", 600, null), {
+    width: 600,
+    height: 600,
+    known: false
+  });
+  assert.deepEqual(CTLPlaceholder.resolveIntrinsicSize("image", 800, 450), {
+    width: 800,
+    height: 450,
+    known: true
+  });
+  assert.deepEqual(CTLPlaceholder.resolveIntrinsicSize("video", null, null), {
+    width: 640,
+    height: 360,
+    known: false
+  });
+  assert.equal(CTLPlaceholder.parseDimension("640"), 640);
+  assert.equal(CTLPlaceholder.parseDimension("640px"), 640);
+  assert.equal(CTLPlaceholder.parseDimension("100%"), null);
+  assert.equal(CTLPlaceholder.parseDimension("auto"), null);
+});
+
+test("placeholder SVG: natural size for layout, measured box as viewBox, escaped labels", () => {
+  const svg = CTLPlaceholder.buildPlaceholderSvg({
+    kind: "image",
+    width: 800,
+    height: 450,
+    boxWidth: 360,
+    boxHeight: 202.5,
+    text: { size: "167 KB · JPG", short: "167 KB", action: "<Tap & load>" }
+  });
+  assert.match(svg, /width="800" height="450" viewBox="0 0 360 202.5"/);
+  assert.match(svg, /167 KB · JPG/);
+  assert.match(svg, /&lt;Tap &amp; load&gt;/);
+  assert.doesNotMatch(svg, /<Tap/);
+
+  const url = CTLPlaceholder.buildPlaceholderDataUrl({ kind: "video", text: {} });
+  assert.equal(CTLPlaceholder.isPlaceholderUrl(url), true);
+  assert.equal(CTLPlaceholder.isPlaceholderUrl("data:image/svg+xml,<svg/>"), false);
+  assert.equal(CTLPlaceholder.isPlaceholderUrl("https://example.com/a.svg"), false);
+});
+
+test("placeholder SVG drops text that does not fit small boxes", () => {
+  const text = { size: "167 KB · JPG", short: "167 KB", action: "Tap to load image" };
+  const tiny = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 30, boxHeight: 30, text });
+  assert.doesNotMatch(tiny, /<text/);
+  const compact = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 90, boxHeight: 70, text });
+  assert.match(compact, />167 KB</);
+  assert.doesNotMatch(compact, /Tap to load image/);
+  const full = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 320, boxHeight: 320, text });
+  assert.match(full, /Tap to load image/);
+});
+
+test("describeFormat and background color helpers", () => {
+  assert.equal(CTLPlaceholder.describeFormat("image/jpeg", "https://x/a"), "JPG");
+  assert.equal(CTLPlaceholder.describeFormat("", "https://x/clip.webm?x=1"), "WEBM");
+  assert.equal(CTLPlaceholder.describeFormat("application/octet-stream", "https://x/blob"), "");
+  assert.deepEqual(CTLPlaceholder.parseCssColor("rgba(0, 0, 0, 0)"), { r: 0, g: 0, b: 0, a: 0 });
+  assert.equal(CTLPlaceholder.isDarkColor(CTLPlaceholder.parseCssColor("rgb(18, 18, 18)")), true);
+  assert.equal(CTLPlaceholder.isDarkColor(CTLPlaceholder.parseCssColor("rgb(255, 255, 255)")), false);
 });

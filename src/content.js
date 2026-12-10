@@ -10,10 +10,12 @@
   } = globalThis.CTLSettings;
   const { parseSrcsetUrls } = globalThis.CTLFilter;
   const { t } = globalThis.CTLI18n;
+  const PH = globalThis.CTLPlaceholder;
 
   const BLOCKED_ATTR = "data-ctl-blocked";
   const COMPACT_ATTR = "data-ctl-compact";
   const LOADING_ATTR = "data-ctl-loading";
+  const PLAIN_ATTR = "data-ctl-plain";
   const BYPASS_ERROR_ATTR = "data-ctl-bypass-error";
   const FALLBACK_ATTR = "data-ctl-fallback";
   const ORIG_ALT_ATTR = "data-ctl-orig-alt";
@@ -21,33 +23,59 @@
   const ORIG_SRC_ATTR = "data-ctl-orig-src";
   const ORIG_SRCSET_ATTR = "data-ctl-orig-srcset";
   const ORIG_SOURCE_SRCSET_ATTR = "data-ctl-orig-source-srcset";
+  const ORIG_SOURCE_SRC_ATTR = "data-ctl-orig-source-src";
+  const ORIG_POSTER_ATTR = "data-ctl-orig-poster";
+  const ORIG_CONTROLS_ATTR = "data-ctl-orig-controls";
+  const SIZING_ATTR = "data-ctl-sizing";
+  const NONE = "__NONE__";
   const STYLE_ID = "ctl-click-to-load-style";
+  const AR_PROP = "--ctl-ar";
+  const BG_PROP = "--ctl-bg";
+  const SIZING_AR_PROP = "--ctl-sizing-ar";
+  const NETWORK_NO_SOURCE = 3;
 
   let pageActive = true;
   let pageHost = extractHostname(document.location ? document.location.href : "");
   const createdObjectUrls = new Set();
-  const imgObjectUrlMap = new WeakMap();
+  const objectUrlByElement = new WeakMap();
   const inFlightChecks = new WeakSet();
+  const placeholders = new WeakMap(); // element -> placeholder state
+  let resizeObserver = null;
 
   function injectStyles() {
     if (document.getElementById(STYLE_ID)) return;
     const target = document.head || document.documentElement;
     if (!target) return;
 
+    const blocked = `[${BLOCKED_ATTR}="true"]`;
+    const plain = `img${blocked}[${PLAIN_ATTR}="true"]`;
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-      img[${BLOCKED_ATTR}="true"] {
+      video[${SIZING_ATTR}="true"] {
+        aspect-ratio: var(${SIZING_AR_PROP}) !important;
+      }
+      img${blocked}, video${blocked} {
+        cursor: pointer !important;
+        max-width: 100% !important;
+        object-fit: fill !important;
+        object-position: 50% 50% !important;
+        -webkit-tap-highlight-color: rgba(61, 102, 144, 0.2) !important;
+      }
+      video${blocked} {
+        aspect-ratio: var(${AR_PROP}, 16 / 9) !important;
+        background-color: var(${BG_PROP}, #eef2f5) !important;
+      }
+      ${plain} {
+        aspect-ratio: var(${AR_PROP}, 1 / 1) !important;
         min-width: 96px !important;
         min-height: 64px !important;
-        max-width: 100% !important;
         padding: 10px 12px !important;
-        background-color: #f1f3f5 !important;
-        border: 2px dashed #868e96 !important;
+        background-color: #eef2f5 !important;
+        border: 2px dashed #4f7193 !important;
         border-radius: 8px !important;
         box-sizing: border-box !important;
-        cursor: pointer !important;
-        color: #343a40 !important;
+        color: #17232e !important;
         font-family: system-ui, -apple-system, sans-serif !important;
         font-size: 13px !important;
         font-weight: 500 !important;
@@ -56,9 +84,8 @@
         display: inline-block !important;
         vertical-align: middle !important;
         overflow-wrap: anywhere !important;
-        -webkit-tap-highlight-color: rgba(37, 99, 235, 0.2) !important;
       }
-      img[${BLOCKED_ATTR}="true"][${COMPACT_ATTR}="true"] {
+      ${plain}[${COMPACT_ATTR}="true"] {
         min-width: 28px !important;
         min-height: 28px !important;
         padding: 2px 4px !important;
@@ -67,36 +94,92 @@
         font-size: 11px !important;
         line-height: 1.2 !important;
       }
-      img[${BLOCKED_ATTR}="true"][${LOADING_ATTR}="true"] {
-        opacity: 0.7 !important;
-        border-color: #2563eb !important;
-        background-color: #eff6ff !important;
-        color: #1d4ed8 !important;
+      ${plain}[${LOADING_ATTR}="true"] {
+        border-style: solid !important;
+        border-color: #3d6690 !important;
+        color: #2f5478 !important;
       }
       @media (prefers-color-scheme: dark) {
-        img[${BLOCKED_ATTR}="true"] {
-          background-color: #212529 !important;
-          border-color: #6c757d !important;
-          color: #e9ecef !important;
+        ${plain} {
+          background-color: #1a2229 !important;
+          border-color: #8fa9c2 !important;
+          color: #e7edf1 !important;
         }
-        img[${BLOCKED_ATTR}="true"][${LOADING_ATTR}="true"] {
-          background-color: #1e293b !important;
-          border-color: #60a5fa !important;
-          color: #93c5fd !important;
+        ${plain}[${LOADING_ATTR}="true"] {
+          border-color: #93b8dc !important;
+          color: #b3cde8 !important;
         }
       }
     `;
     target.appendChild(style);
   }
 
-  function revokeImageObjectUrl(img) {
-    if (!img) return;
-    const prev = imgObjectUrlMap.get(img);
+  // ---------------------------------------------------------------------------
+  // Small helpers
+  // ---------------------------------------------------------------------------
+
+  function isRealUrl(raw) {
+    if (!raw || typeof raw !== "string") return false;
+    const trimmed = raw.trim();
+    return Boolean(trimmed) && !/^(blob|data):/i.test(trimmed);
+  }
+
+  function resolveHttpUrl(raw) {
+    if (!isRealUrl(raw)) return null;
+    try {
+      const resolved = new URL(raw.trim(), document.baseURI);
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return null;
+      return resolved.href;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function childSources(media) {
+    return Array.from(media.children).filter((child) => child.tagName === "SOURCE");
+  }
+
+  function revokeObjectUrlFor(el) {
+    if (!el) return;
+    const prev = objectUrlByElement.get(el);
     if (!prev) return;
-    imgObjectUrlMap.delete(img);
+    objectUrlByElement.delete(el);
     createdObjectUrls.delete(prev);
     try {
       URL.revokeObjectURL(prev);
+    } catch (_) {}
+  }
+
+  function createObjectUrlFor(el, blob) {
+    revokeObjectUrlFor(el);
+    const objectUrl = URL.createObjectURL(blob);
+    createdObjectUrls.add(objectUrl);
+    objectUrlByElement.set(el, objectUrl);
+    return objectUrl;
+  }
+
+  function redispatchError(target) {
+    target.setAttribute(BYPASS_ERROR_ATTR, "true");
+    try {
+      target.dispatchEvent(new Event("error", { bubbles: false }));
+    } finally {
+      target.removeAttribute(BYPASS_ERROR_ATTR);
+    }
+  }
+
+  function hasTransientUserActivation() {
+    try {
+      const activation = navigator.userActivation;
+      return Boolean(activation && activation.isActive);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function playQuietly(video) {
+    try {
+      const p = video.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
     } catch (_) {}
   }
 
@@ -119,18 +202,297 @@
     return (w !== null && w <= 64) || (h !== null && h <= 64);
   }
 
-  function resolveHttpUrl(raw) {
-    if (!raw || typeof raw !== "string") return null;
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.startsWith("blob:") || trimmed.startsWith("data:")) return null;
+  // The placeholder is drawn to match what is behind it: the first ancestor with an
+  // opaque background decides, then the page's own color-scheme.
+  const darkByParent = new WeakMap(); // parent -> { dark, at }
+  const DARK_CACHE_MS = 2000;
+
+  function isDarkContext(el) {
+    const parent = el.parentElement;
+    const hit = parent ? darkByParent.get(parent) : null;
+    if (hit && Date.now() - hit.at < DARK_CACHE_MS) return hit.dark;
+    const dark = readDarkContext(el);
+    if (parent) darkByParent.set(parent, { dark, at: Date.now() });
+    return dark;
+  }
+
+  // Walking ancestors costs a style lookup each; a gallery of 100 images shares one parent.
+  function readDarkContext(el) {
     try {
-      const resolved = new URL(trimmed, document.baseURI);
-      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return null;
-      return resolved.href;
+      let node = el.parentElement;
+      for (let depth = 0; node && depth < 32; depth++, node = node.parentElement) {
+        const color = PH.parseCssColor(getComputedStyle(node).backgroundColor);
+        if (color && color.a >= 0.5) return PH.isDarkColor(color);
+      }
+      const rootEl = document.documentElement;
+      const scheme = rootEl ? getComputedStyle(rootEl).colorScheme || "" : "";
+      return /\bdark\b/.test(scheme) && window.matchMedia("(prefers-color-scheme: dark)").matches;
     } catch (_) {
-      return null;
+      return false;
     }
   }
+
+  // Dimensions the page declared for the element (attributes only; CSS sizes apply on their own).
+  function readDeclaredSize(el) {
+    const width =
+      PH.parseDimension(el.getAttribute("width")) ?? PH.parseDimension(el.getAttribute("data-width"));
+    const height =
+      PH.parseDimension(el.getAttribute("height")) ??
+      PH.parseDimension(el.getAttribute("data-height"));
+    return { width, height };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Original attribute bookkeeping
+  // ---------------------------------------------------------------------------
+
+  function saveOriginalAttributes(el) {
+    if (el.tagName === "IMG" && !el.hasAttribute(ORIG_ALT_ATTR)) {
+      el.setAttribute(ORIG_ALT_ATTR, el.hasAttribute("alt") ? el.getAttribute("alt") : NONE);
+    }
+    if (!el.hasAttribute(ORIG_TITLE_ATTR)) {
+      el.setAttribute(ORIG_TITLE_ATTR, el.hasAttribute("title") ? el.getAttribute("title") : NONE);
+    }
+    // Always keep the newest real URL: the page may have swapped it since we last saw it.
+    const rawSrc = el.getAttribute("src");
+    if (isRealUrl(rawSrc)) {
+      el.setAttribute(ORIG_SRC_ATTR, rawSrc);
+    }
+    if (el.tagName === "IMG" && el.hasAttribute("srcset")) {
+      el.setAttribute(ORIG_SRCSET_ATTR, el.getAttribute("srcset"));
+    }
+  }
+
+  function restoreAltAndTitle(el) {
+    for (const [attr, orig] of [
+      ["alt", ORIG_ALT_ATTR],
+      ["title", ORIG_TITLE_ATTR]
+    ]) {
+      if (!el.hasAttribute(orig)) continue;
+      const value = el.getAttribute(orig);
+      el.removeAttribute(orig);
+      if (value === NONE) {
+        el.removeAttribute(attr);
+      } else {
+        el.setAttribute(attr, value);
+      }
+    }
+  }
+
+  function clearCtlTrackingAttributes(el) {
+    teardownPlaceholder(el);
+    el.removeAttribute(BLOCKED_ATTR);
+    el.removeAttribute(LOADING_ATTR);
+    el.removeAttribute(FALLBACK_ATTR);
+    el.removeAttribute(ORIG_SRC_ATTR);
+    el.removeAttribute(ORIG_SRCSET_ATTR);
+    if (el.dataset) {
+      delete el.dataset.ctlUrl;
+      delete el.dataset.ctlSize;
+    }
+    restoreAltAndTitle(el);
+  }
+
+  function disablePictureSources(img) {
+    const parent = img.parentElement;
+    if (!parent || parent.tagName !== "PICTURE") return;
+    parent.querySelectorAll("source").forEach((source) => {
+      if (source.hasAttribute("srcset")) {
+        source.setAttribute(ORIG_SOURCE_SRCSET_ATTR, source.getAttribute("srcset"));
+        source.removeAttribute("srcset");
+      }
+    });
+  }
+
+  function restorePictureSources(img) {
+    const parent = img.parentElement;
+    if (!parent || parent.tagName !== "PICTURE") return;
+    parent.querySelectorAll("source").forEach((source) => {
+      if (source.hasAttribute(ORIG_SOURCE_SRCSET_ATTR)) {
+        const orig = source.getAttribute(ORIG_SOURCE_SRCSET_ATTR);
+        source.removeAttribute(ORIG_SOURCE_SRCSET_ATTR);
+        source.setAttribute("srcset", orig);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Placeholder rendering
+  //
+  // A blocked <img> gets a generated SVG as its src; a blocked <video> gets it as its
+  // poster. The SVG's natural size is the element's declared size (or square / 16:9),
+  // so the page's own CSS lays it out like the real media. Once the box is measured,
+  // the SVG is redrawn at that size so text stays crisp and readable.
+  // ---------------------------------------------------------------------------
+
+  function placeholderLabels(ph) {
+    const size = formatBytes(ph.sizeBytes);
+    const format = PH.describeFormat(ph.contentType, ph.url);
+    return {
+      size: [size, format].filter(Boolean).join(" · "),
+      short: size || format,
+      action: t(ph.kind === "video" ? "phTapVideo" : "phTapImage"),
+      loading: t("phLoading"),
+      retry: t("phRetry")
+    };
+  }
+
+  function updateA11yText(el, ph) {
+    const size = formatBytes(ph.sizeBytes);
+    let text;
+    if (ph.state === "loading") {
+      text = t("placeholderLoading");
+    } else if (ph.state === "error") {
+      text = t("placeholderRetry");
+    } else if (ph.kind === "video") {
+      text = size ? t("placeholderVideoTapWithSize", [size]) : t("placeholderVideoTap");
+    } else {
+      text = size ? t("placeholderTapWithSize", [size]) : t("placeholderTap");
+    }
+
+    if (el.tagName === "IMG") {
+      const compactPlain = ph.plain && el.getAttribute(COMPACT_ATTR) === "true";
+      // A tiny box only fits a word, like the compact SVG: the size, else the format.
+      const short = size || PH.describeFormat(ph.contentType, ph.url) || "IMG";
+      el.setAttribute("alt", compactPlain ? (ph.state === "error" ? "!" : short) : text);
+    }
+    el.setAttribute("title", text);
+  }
+
+  function renderPlaceholder(el, ph, force) {
+    if (ph.plain) return;
+    const attr = ph.kind === "video" ? "poster" : "src";
+    const current = el.getAttribute(attr);
+    // Only redraw over our own placeholder unless the caller owns the element right now.
+    if (!force && (!PH.isPlaceholderUrl(current) || (attr === "src" && el.hasAttribute("srcset")))) {
+      return;
+    }
+    const box = ph.box || { w: ph.intrinsic.width, h: ph.intrinsic.height };
+    const url = PH.buildPlaceholderDataUrl({
+      kind: ph.kind,
+      state: ph.state,
+      dark: ph.dark,
+      width: ph.intrinsic.width,
+      height: ph.intrinsic.height,
+      boxWidth: box.w,
+      boxHeight: box.h,
+      text: placeholderLabels(ph)
+    });
+    ph.rendered = { w: box.w, h: box.h };
+    if (current !== url) el.setAttribute(attr, url);
+  }
+
+  function onPlaceholderResize(entries) {
+    for (const entry of entries) {
+      const el = entry.target;
+      const ph = placeholders.get(el);
+      if (!ph || ph.plain || !el.isConnected) {
+        resizeObserver.unobserve(el);
+        continue;
+      }
+      const w = entry.contentRect.width;
+      const h = entry.contentRect.height;
+      if (w < 1 || h < 1) continue;
+      ph.box = { w, h };
+      if (ph.rendered && Math.abs(ph.rendered.w - w) < 0.75 && Math.abs(ph.rendered.h - h) < 0.75) {
+        continue;
+      }
+      renderPlaceholder(el, ph, false);
+    }
+  }
+
+  function observePlaceholderSize(el) {
+    if (typeof ResizeObserver !== "function") return;
+    if (!resizeObserver) resizeObserver = new ResizeObserver(onPlaceholderResize);
+    try {
+      resizeObserver.observe(el);
+    } catch (_) {}
+  }
+
+  function showPlaceholder(el, { kind, url, sizeBytes, contentType, state }) {
+    injectStyles();
+    let ph = placeholders.get(el);
+    if (!ph) {
+      ph = {
+        kind,
+        url: "",
+        sizeBytes: null,
+        contentType: "",
+        state: "blocked",
+        intrinsic: null,
+        box: null,
+        rendered: null,
+        dark: false,
+        plain: false
+      };
+      placeholders.set(el, ph);
+    }
+    if (url && url !== ph.url) {
+      ph.url = url;
+      ph.sizeBytes = null;
+      ph.contentType = "";
+    }
+    if (sizeBytes !== null && sizeBytes !== undefined) ph.sizeBytes = sizeBytes;
+    if (contentType) ph.contentType = contentType;
+    ph.kind = kind;
+    ph.state = state || "blocked";
+    const declared = readDeclaredSize(el);
+    ph.intrinsic = PH.resolveIntrinsicSize(kind, declared.width, declared.height);
+    ph.dark = isDarkContext(el);
+
+    el.setAttribute(BLOCKED_ATTR, "true");
+    if (ph.url) el.dataset.ctlUrl = ph.url;
+    if (ph.sizeBytes !== null) el.dataset.ctlSize = String(ph.sizeBytes);
+
+    if (kind === "video" && el.style) {
+      el.style.setProperty(AR_PROP, `${ph.intrinsic.width} / ${ph.intrinsic.height}`);
+      el.style.setProperty(BG_PROP, PH.PALETTES[ph.dark ? "dark" : "light"].bg);
+    }
+
+    if (ph.plain) {
+      el.setAttribute(COMPACT_ATTR, isCompactImage(el) ? "true" : "false");
+    }
+    updateA11yText(el, ph);
+    renderPlaceholder(el, ph, true);
+    if (!ph.plain) observePlaceholderSize(el);
+  }
+
+  function setPlaceholderState(el, state) {
+    const ph = placeholders.get(el);
+    if (!ph) return;
+    ph.state = state;
+    updateA11yText(el, ph);
+    renderPlaceholder(el, ph, true);
+  }
+
+  // The page's CSP refused our data: image. Fall back to the styled alt-text box.
+  function switchToPlainPlaceholder(img, ph) {
+    ph.plain = true;
+    if (resizeObserver) resizeObserver.unobserve(img);
+    img.setAttribute(PLAIN_ATTR, "true");
+    img.setAttribute(COMPACT_ATTR, isCompactImage(img) ? "true" : "false");
+    if (img.style) {
+      img.style.setProperty(AR_PROP, `${ph.intrinsic.width} / ${ph.intrinsic.height}`);
+    }
+    img.removeAttribute("src");
+    updateA11yText(img, ph);
+  }
+
+  function teardownPlaceholder(el) {
+    if (!placeholders.has(el)) return;
+    placeholders.delete(el);
+    if (resizeObserver) resizeObserver.unobserve(el);
+    el.removeAttribute(PLAIN_ATTR);
+    el.removeAttribute(COMPACT_ATTR);
+    if (el.style) {
+      el.style.removeProperty(AR_PROP);
+      el.style.removeProperty(BG_PROP);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Images
+  // ---------------------------------------------------------------------------
 
   function extractCandidateUrls(img) {
     const urls = [];
@@ -155,8 +517,7 @@
     add(img.getAttribute("src"));
 
     if (isCurrentlyBlocked) {
-      const origSrc = img.getAttribute(ORIG_SRC_ATTR);
-      if (origSrc) add(origSrc);
+      add(img.getAttribute(ORIG_SRC_ATTR));
     }
 
     const srcset =
@@ -185,120 +546,25 @@
     return urls;
   }
 
-  function saveOriginalAttributes(img) {
-    if (!img.hasAttribute(ORIG_ALT_ATTR)) {
-      img.setAttribute(
-        ORIG_ALT_ATTR,
-        img.hasAttribute("alt") ? img.getAttribute("alt") : "__NONE__"
-      );
-    }
-    if (!img.hasAttribute(ORIG_TITLE_ATTR)) {
-      img.setAttribute(
-        ORIG_TITLE_ATTR,
-        img.hasAttribute("title") ? img.getAttribute("title") : "__NONE__"
-      );
-    }
-    if (!img.hasAttribute(ORIG_SRC_ATTR) && img.hasAttribute("src")) {
-      const rawSrc = img.getAttribute("src");
-      if (rawSrc && !rawSrc.startsWith("blob:")) {
-        img.setAttribute(ORIG_SRC_ATTR, rawSrc);
-      }
-    }
-    if (!img.hasAttribute(ORIG_SRCSET_ATTR) && img.hasAttribute("srcset")) {
-      img.setAttribute(ORIG_SRCSET_ATTR, img.getAttribute("srcset"));
-    }
-  }
-
-  function restoreAltAndTitle(img) {
-    if (img.hasAttribute(ORIG_ALT_ATTR)) {
-      const origAlt = img.getAttribute(ORIG_ALT_ATTR);
-      img.removeAttribute(ORIG_ALT_ATTR);
-      if (origAlt === "__NONE__") {
-        img.removeAttribute("alt");
-      } else {
-        img.setAttribute("alt", origAlt);
-      }
-    }
-    if (img.hasAttribute(ORIG_TITLE_ATTR)) {
-      const origTitle = img.getAttribute(ORIG_TITLE_ATTR);
-      img.removeAttribute(ORIG_TITLE_ATTR);
-      if (origTitle === "__NONE__") {
-        img.removeAttribute("title");
-      } else {
-        img.setAttribute("title", origTitle);
-      }
-    }
-  }
-
-  function clearCtlTrackingAttributes(img) {
-    img.removeAttribute(BLOCKED_ATTR);
-    img.removeAttribute(COMPACT_ATTR);
-    img.removeAttribute(LOADING_ATTR);
-    img.removeAttribute(FALLBACK_ATTR);
-    img.removeAttribute(ORIG_SRC_ATTR);
-    img.removeAttribute(ORIG_SRCSET_ATTR);
-    if (img.dataset) {
-      delete img.dataset.ctlUrl;
-      delete img.dataset.ctlSize;
-    }
-    restoreAltAndTitle(img);
-  }
-
-  function disablePictureSources(img) {
-    const parent = img.parentElement;
-    if (!parent || parent.tagName !== "PICTURE") return;
-    parent.querySelectorAll("source").forEach((source) => {
-      if (source.hasAttribute("srcset") && !source.hasAttribute(ORIG_SOURCE_SRCSET_ATTR)) {
-        source.setAttribute(ORIG_SOURCE_SRCSET_ATTR, source.getAttribute("srcset"));
-      }
-      source.removeAttribute("srcset");
-    });
-  }
-
-  function restorePictureSources(img) {
-    const parent = img.parentElement;
-    if (!parent || parent.tagName !== "PICTURE") return;
-    parent.querySelectorAll("source").forEach((source) => {
-      if (source.hasAttribute(ORIG_SOURCE_SRCSET_ATTR)) {
-        const orig = source.getAttribute(ORIG_SOURCE_SRCSET_ATTR);
-        source.removeAttribute(ORIG_SOURCE_SRCSET_ATTR);
-        source.setAttribute("srcset", orig);
-      }
-    });
-  }
-
-  function buildPlaceholderLabel(sizeBytes) {
-    const sizeText = formatBytes(sizeBytes);
-    return sizeText ? t("placeholderTapWithSize", [sizeText]) : t("placeholderTap");
-  }
-
-  function markAsBlocked(img, targetUrl, sizeBytes) {
+  function markImageBlocked(img, targetUrl, sizeBytes, contentType, state) {
     if (!img || img.tagName !== "IMG") return;
-    injectStyles();
     saveOriginalAttributes(img);
-
-    const fullLabel = buildPlaceholderLabel(sizeBytes);
-    const compact = isCompactImage(img);
-
-    img.setAttribute(BLOCKED_ATTR, "true");
-    if (compact) {
-      img.setAttribute(COMPACT_ATTR, "true");
-    } else {
-      img.removeAttribute(COMPACT_ATTR);
-    }
+    // srcset and <picture> sources would win over our placeholder src.
+    disablePictureSources(img);
+    img.removeAttribute("srcset");
     img.removeAttribute(LOADING_ATTR);
-    img.dataset.ctlUrl = targetUrl;
-    if (sizeBytes !== null && sizeBytes !== undefined) {
-      img.dataset.ctlSize = String(sizeBytes);
-    }
-    img.setAttribute("alt", compact ? "🖼" : fullLabel);
-    img.setAttribute("title", fullLabel);
+    showPlaceholder(img, {
+      kind: "image",
+      url: targetUrl,
+      sizeBytes,
+      contentType,
+      state: state || "blocked"
+    });
   }
 
   async function fallbackToDirectLoad(img, candidateUrls) {
     if (img.getAttribute(FALLBACK_ATTR) === "true") {
-      img.removeAttribute(LOADING_ATTR);
-      img.setAttribute("alt", t("placeholderRetry"));
+      markImageBlocked(img, img.dataset.ctlUrl || (candidateUrls && candidateUrls[0]), null, "", "error");
       return;
     }
 
@@ -316,8 +582,9 @@
         urls
       });
     } catch (_) {
-      img.removeAttribute(LOADING_ATTR);
       img.removeAttribute(FALLBACK_ATTR);
+      img.removeAttribute(LOADING_ATTR);
+      setPlaceholderState(img, "error");
       return;
     }
 
@@ -337,26 +604,26 @@
     }
   }
 
-  function applyBlobWithFallback(img, blob, targetUrl, candidateUrls) {
+  function applyBlobWithFallback(img, blob, candidateUrls) {
     saveOriginalAttributes(img);
     disablePictureSources(img);
-    revokeImageObjectUrl(img);
 
-    const objectUrl = URL.createObjectURL(blob);
-    createdObjectUrls.add(objectUrl);
-    imgObjectUrlMap.set(img, objectUrl);
+    const objectUrl = createObjectUrlFor(img, blob);
+    const isCurrent = () => img.getAttribute("src") === objectUrl;
 
     const onLoad = () => {
+      if (!isCurrent()) return;
       cleanup();
       clearCtlTrackingAttributes(img);
     };
 
     const onError = (e) => {
+      if (!isCurrent()) return;
       if (e && typeof e.stopImmediatePropagation === "function") {
         e.stopImmediatePropagation();
       }
       cleanup();
-      revokeImageObjectUrl(img);
+      revokeObjectUrlFor(img);
       // Likely blocked by strict site CSP (img-src without blob:). Fall back to Way A cleanly.
       fallbackToDirectLoad(img, candidateUrls);
     };
@@ -366,8 +633,8 @@
       img.removeEventListener("error", onError);
     };
 
-    img.addEventListener("load", onLoad, { once: true });
-    img.addEventListener("error", onError, { once: true });
+    img.addEventListener("load", onLoad);
+    img.addEventListener("error", onError);
 
     img.setAttribute(LOADING_ATTR, "true");
     img.removeAttribute("srcset");
@@ -382,9 +649,7 @@
     if (!targetUrl) return;
 
     img.setAttribute(LOADING_ATTR, "true");
-    if (img.getAttribute(COMPACT_ATTR) !== "true") {
-      img.setAttribute("alt", t("placeholderLoading"));
-    }
+    setPlaceholderState(img, "loading");
 
     try {
       const res = await browser.runtime.sendMessage({
@@ -394,7 +659,7 @@
       });
 
       if (res && res.ok && res.blob) {
-        applyBlobWithFallback(img, res.blob, targetUrl, candidateUrls);
+        applyBlobWithFallback(img, res.blob, candidateUrls);
         return;
       }
 
@@ -407,9 +672,7 @@
     }
 
     img.removeAttribute(LOADING_ATTR);
-    const retryText = t("placeholderRetry");
-    img.setAttribute("alt", img.getAttribute(COMPACT_ATTR) === "true" ? "⚠️" : retryText);
-    img.setAttribute("title", retryText);
+    setPlaceholderState(img, "error");
   }
 
   async function inspectFailedImage(img, fromErrorEvent) {
@@ -419,7 +682,7 @@
     if (inFlightChecks.has(img)) return;
 
     // Clean up any stale object URL if this <img> was recycled by an SPA with a new HTTP src.
-    revokeImageObjectUrl(img);
+    revokeObjectUrlFor(img);
 
     const candidateUrls = extractCandidateUrls(img);
     if (candidateUrls.length === 0) return;
@@ -434,23 +697,17 @@
 
       if (res && res.blocked) {
         if (res.reason === "cached" && res.blob) {
-          applyBlobWithFallback(img, res.blob, res.url || candidateUrls[0], candidateUrls);
+          applyBlobWithFallback(img, res.blob, candidateUrls);
         } else {
-          markAsBlocked(img, res.url || candidateUrls[0], res.sizeBytes);
+          markImageBlocked(img, res.url || candidateUrls[0], res.sizeBytes, res.contentType);
         }
         return;
       }
 
       // Not blocked by our extension (genuine 404/network error).
+      if (placeholders.has(img)) clearCtlTrackingAttributes(img);
       // Re-dispatch error synchronously so site fallbacks (e.g. .webp -> .jpg) still run.
-      if (fromErrorEvent) {
-        img.setAttribute(BYPASS_ERROR_ATTR, "true");
-        try {
-          img.dispatchEvent(new Event("error", { bubbles: false }));
-        } finally {
-          img.removeAttribute(BYPASS_ERROR_ATTR);
-        }
-      }
+      if (fromErrorEvent) redispatchError(img);
     } catch (_) {
       // Ignore messaging failures during page teardown.
     } finally {
@@ -458,52 +715,422 @@
     }
   }
 
-  // Capture-phase error listener intercepts blocked <img> errors before site scripts rewrite src.
-  document.addEventListener(
-    "error",
-    (e) => {
-      if (!pageActive) return;
-      const img = e.target;
-      if (!img || img.tagName !== "IMG") return;
-      if (img.getAttribute(BYPASS_ERROR_ATTR) === "true") return;
-      if (img.getAttribute(LOADING_ATTR) === "true") return;
-      if (img.getAttribute(BLOCKED_ATTR) === "true") {
+  // The page assigned a new URL to an image we were showing a placeholder for.
+  function reinspectBlockedElement(el, target) {
+    el.removeAttribute(BLOCKED_ATTR);
+    if (el.dataset) {
+      delete el.dataset.ctlUrl;
+      delete el.dataset.ctlSize;
+    }
+    if (el.tagName === "IMG") {
+      inspectFailedImage(el, true);
+    } else {
+      inspectFailedMedia(el, target, true);
+    }
+  }
+
+  function onImageError(e, img) {
+    if (img.getAttribute(BYPASS_ERROR_ATTR) === "true") return;
+    if (img.getAttribute(LOADING_ATTR) === "true") return;
+
+    const rawSrc = img.getAttribute("src") || "";
+    if (img.getAttribute(BLOCKED_ATTR) === "true") {
+      e.stopImmediatePropagation();
+      const ph = placeholders.get(img);
+      if (ph && !ph.plain && PH.isPlaceholderUrl(rawSrc)) {
+        switchToPlainPlaceholder(img, ph);
+      } else if (pageActive && isRealUrl(img.currentSrc || rawSrc)) {
+        reinspectBlockedElement(img, img);
+      }
+      return;
+    }
+
+    if (!pageActive) return;
+    const liveSrc = img.currentSrc || rawSrc;
+    if (!isRealUrl(liveSrc)) return;
+    if (extractCandidateUrls(img).length === 0) return;
+
+    // Pause site error handlers while we check whether our extension blocked this URL.
+    e.stopImmediatePropagation();
+    inspectFailedImage(img, true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Video (and audio, which is never left blocked)
+  // ---------------------------------------------------------------------------
+
+  function extractMediaCandidateUrls(media) {
+    const urls = [];
+    const seen = new Set();
+    const add = (raw) => {
+      const resolved = resolveHttpUrl(raw);
+      if (resolved && !seen.has(resolved)) {
+        seen.add(resolved);
+        urls.push(resolved);
+      }
+    };
+
+    // Saved originals only count while the placeholder is up; otherwise the live URLs win.
+    const isCurrentlyBlocked = media.getAttribute(BLOCKED_ATTR) === "true";
+    if (isCurrentlyBlocked && media.dataset && media.dataset.ctlUrl) {
+      add(media.dataset.ctlUrl);
+    }
+    add(media.currentSrc);
+    add(media.getAttribute("src"));
+    if (isCurrentlyBlocked) add(media.getAttribute(ORIG_SRC_ATTR));
+    for (const source of childSources(media)) {
+      add(source.getAttribute("src"));
+      if (isCurrentlyBlocked) add(source.getAttribute(ORIG_SOURCE_SRC_ATTR));
+    }
+    return urls;
+  }
+
+  function markVideoBlocked(video, targetUrl, sizeBytes, contentType) {
+    saveOriginalAttributes(video);
+    if (!video.hasAttribute(ORIG_POSTER_ATTR)) {
+      const poster = video.getAttribute("poster");
+      video.setAttribute(
+        ORIG_POSTER_ATTR,
+        poster !== null && !PH.isPlaceholderUrl(poster) ? poster : NONE
+      );
+    }
+    if (!video.hasAttribute(ORIG_CONTROLS_ATTR)) {
+      video.setAttribute(ORIG_CONTROLS_ATTR, video.hasAttribute("controls") ? "1" : "0");
+    }
+
+    // Detach every source so neither the browser nor a player retries the blocked file,
+    // and hide native controls, which would draw an error message over the placeholder.
+    video.removeAttribute("src");
+    for (const source of childSources(video)) {
+      if (source.hasAttribute("src")) {
+        source.setAttribute(ORIG_SOURCE_SRC_ATTR, source.getAttribute("src"));
+        source.removeAttribute("src");
+      }
+    }
+    video.removeAttribute("controls");
+    video.removeAttribute(LOADING_ATTR);
+
+    showPlaceholder(video, { kind: "video", url: targetUrl, sizeBytes, contentType, state: "blocked" });
+  }
+
+  function restoreVideoSetup(video) {
+    if (video.hasAttribute(ORIG_POSTER_ATTR)) {
+      const poster = video.getAttribute(ORIG_POSTER_ATTR);
+      video.removeAttribute(ORIG_POSTER_ATTR);
+      if (poster === NONE) {
+        video.removeAttribute("poster");
+      } else {
+        video.setAttribute("poster", poster);
+      }
+    }
+    if (video.hasAttribute(ORIG_CONTROLS_ATTR)) {
+      if (video.getAttribute(ORIG_CONTROLS_ATTR) === "1") video.setAttribute("controls", "");
+      video.removeAttribute(ORIG_CONTROLS_ATTR);
+    }
+    for (const source of childSources(video)) {
+      if (source.hasAttribute(ORIG_SOURCE_SRC_ATTR)) {
+        source.setAttribute("src", source.getAttribute(ORIG_SOURCE_SRC_ATTR));
+        source.removeAttribute(ORIG_SOURCE_SRC_ATTR);
+      }
+    }
+  }
+
+  function finishVideo(video) {
+    restoreVideoSetup(video);
+    clearCtlTrackingAttributes(video);
+  }
+
+  // A video without a loaded file falls back to the browser's 300x150 box. Keep the
+  // placeholder's shape until the file reports its own size, so the page does not jump twice.
+  function holdVideoShape(video, ratio) {
+    if (!ratio || !video.style) return;
+    video.setAttribute(SIZING_ATTR, "true");
+    video.style.setProperty(SIZING_AR_PROP, ratio);
+    let timer = 0;
+    const release = () => {
+      clearTimeout(timer);
+      video.removeEventListener("loadedmetadata", release);
+      video.removeEventListener("error", release);
+      video.removeAttribute(SIZING_ATTR);
+      video.style.removeProperty(SIZING_AR_PROP);
+    };
+    video.addEventListener("loadedmetadata", release);
+    video.addEventListener("error", release);
+    timer = setTimeout(release, 20000);
+  }
+
+  // Stream the file from the network (too big to cache, private window, or blob refused).
+  async function streamVideoDirectly(video, candidateUrls, autoplay) {
+    try {
+      await browser.runtime.sendMessage({
+        type: "ALLOW_IMAGE_FALLBACK",
+        urls: candidateUrls,
+        temporary: true
+      });
+    } catch (_) {
+      video.removeAttribute(LOADING_ATTR);
+      setPlaceholderState(video, "error");
+      return;
+    }
+
+    const origSrc = video.getAttribute(ORIG_SRC_ATTR);
+    const hasSources = childSources(video).some((s) => s.hasAttribute(ORIG_SOURCE_SRC_ATTR));
+    const fallbackSrc = !origSrc && !hasSources ? video.dataset.ctlUrl || candidateUrls[0] : "";
+    const ratio = video.style ? video.style.getPropertyValue(AR_PROP) : "";
+
+    finishVideo(video);
+    holdVideoShape(video, ratio);
+    if (video.preload === "none") video.preload = "metadata";
+    if (origSrc || fallbackSrc) {
+      video.setAttribute("src", origSrc || fallbackSrc);
+    } else {
+      video.load();
+    }
+    if (autoplay) playQuietly(video);
+  }
+
+  function applyBlobToVideo(video, blob, candidateUrls, userInitiated, autoplay) {
+    saveOriginalAttributes(video);
+    const objectUrl = createObjectUrlFor(video, blob);
+    const isCurrent = () => video.getAttribute("src") === objectUrl;
+
+    const onReady = () => {
+      if (!isCurrent()) return;
+      cleanup();
+      finishVideo(video);
+      if (autoplay) playQuietly(video);
+    };
+
+    const onError = (e) => {
+      if (!isCurrent()) return;
+      if (e && typeof e.stopImmediatePropagation === "function") {
         e.stopImmediatePropagation();
+      }
+      cleanup();
+      revokeObjectUrlFor(video);
+      video.removeAttribute("src");
+      video.removeAttribute(LOADING_ATTR);
+      // Likely a strict media-src CSP without blob:. Stream it only when the user asked.
+      if (userInitiated) {
+        video.setAttribute(LOADING_ATTR, "true");
+        streamVideoDirectly(video, candidateUrls, autoplay);
+      } else {
+        markVideoBlocked(video, candidateUrls[0], null, "");
+      }
+    };
+
+    const cleanup = () => {
+      video.removeEventListener("loadedmetadata", onReady);
+      video.removeEventListener("error", onError);
+    };
+
+    video.addEventListener("loadedmetadata", onReady);
+    video.addEventListener("error", onError);
+
+    video.setAttribute(LOADING_ATTR, "true");
+    if (userInitiated && video.preload === "none") video.preload = "metadata";
+    video.src = objectUrl;
+    if (autoplay) playQuietly(video);
+  }
+
+  // A tap plays the video; "load all" only makes it ready, so a page of videos stays quiet.
+  async function loadBlockedVideo(video, autoplay = true) {
+    if (!video || video.getAttribute(LOADING_ATTR) === "true") return;
+
+    const candidateUrls = extractMediaCandidateUrls(video);
+    const targetUrl = (video.dataset && video.dataset.ctlUrl) || candidateUrls[0];
+    if (!targetUrl) return;
+
+    video.setAttribute(LOADING_ATTR, "true");
+    setPlaceholderState(video, "loading");
+
+    try {
+      const res = await browser.runtime.sendMessage({
+        type: "FETCH_AND_CACHE_IMAGE",
+        kind: "video",
+        url: targetUrl,
+        referrer: document.location.href
+      });
+
+      if (res && res.ok && res.blob) {
+        applyBlobToVideo(video, res.blob, candidateUrls, true, autoplay);
         return;
       }
 
-      const rawSrc = img.currentSrc || img.getAttribute("src") || "";
-      if (rawSrc.startsWith("blob:") || rawSrc.startsWith("data:")) return;
+      if (res && (res.direct || res.fallbackSuggested)) {
+        await streamVideoDirectly(video, candidateUrls, autoplay);
+        return;
+      }
+    } catch (_) {
+      // Fall through to retryable error state.
+    }
 
-      const candidates = extractCandidateUrls(img);
-      if (candidates.length === 0) return;
+    video.removeAttribute(LOADING_ATTR);
+    setPlaceholderState(video, "error");
+  }
 
-      // Pause site error handlers while we check whether our extension blocked this URL.
+  async function releaseBlockedAudio(audio, candidateUrls) {
+    // There is nowhere to draw a placeholder on <audio>, so a misdetected audio file
+    // is let through rather than left silently broken.
+    try {
+      await browser.runtime.sendMessage({
+        type: "ALLOW_IMAGE_FALLBACK",
+        urls: candidateUrls,
+        temporary: true
+      });
+      audio.load();
+    } catch (_) {}
+  }
+
+  async function inspectFailedMedia(media, target, fromErrorEvent) {
+    if (media.getAttribute(BLOCKED_ATTR) === "true") return;
+    if (media.getAttribute(LOADING_ATTR) === "true") return;
+    if (inFlightChecks.has(media)) return;
+
+    const candidateUrls = extractMediaCandidateUrls(media);
+    if (candidateUrls.length === 0) return;
+
+    inFlightChecks.add(media);
+    try {
+      const res = await browser.runtime.sendMessage({
+        type: "CHECK_BLOCKED",
+        url: candidateUrls[0],
+        candidateUrls
+      });
+
+      if (res && res.blocked) {
+        if (media.tagName === "AUDIO") {
+          await releaseBlockedAudio(media, candidateUrls);
+        } else if (res.reason === "cached" && res.blob) {
+          applyBlobToVideo(media, res.blob, candidateUrls, false, false);
+        } else {
+          markVideoBlocked(media, res.url || candidateUrls[0], res.sizeBytes, res.contentType);
+        }
+        return;
+      }
+
+      if (placeholders.has(media)) finishVideo(media);
+      if (fromErrorEvent) redispatchError(target);
+    } catch (_) {
+      // Ignore messaging failures during page teardown.
+    } finally {
+      inFlightChecks.delete(media);
+    }
+  }
+
+  function onMediaError(e, media, target) {
+    if (target.getAttribute(BYPASS_ERROR_ATTR) === "true") return;
+    if (media.getAttribute(LOADING_ATTR) === "true") return;
+
+    if (media.getAttribute(BLOCKED_ATTR) === "true") {
       e.stopImmediatePropagation();
-      inspectFailedImage(img, true);
+      // A source the page (re)assigned while the placeholder is up.
+      const live = target.getAttribute("src");
+      if (pageActive && isRealUrl(live)) reinspectBlockedElement(media, target);
+      return;
+    }
+
+    if (!pageActive) return;
+    if (extractMediaCandidateUrls(media).length === 0) return;
+
+    e.stopImmediatePropagation();
+    inspectFailedMedia(media, target, true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Page-level listeners
+  // ---------------------------------------------------------------------------
+
+  // Capture-phase error listener intercepts blocked errors before site scripts rewrite src.
+  document.addEventListener(
+    "error",
+    (e) => {
+      const el = e.target;
+      if (!el || typeof el.tagName !== "string") return;
+      const tag = el.tagName;
+      if (tag === "IMG") {
+        onImageError(e, el);
+      } else if (tag === "VIDEO" || tag === "AUDIO") {
+        onMediaError(e, el, el);
+      } else if (tag === "SOURCE") {
+        const parent = el.parentElement;
+        if (parent && (parent.tagName === "VIDEO" || parent.tagName === "AUDIO")) {
+          onMediaError(e, parent, el);
+        }
+      }
     },
     true
   );
 
-  // Tap/click on a blocked placeholder loads the image instead of navigating parent links.
+  // Our placeholder's own load event is not the page's image loading: keep it from site handlers.
+  // A different image loading into a placeholder means the page replaced it; drop our state.
+  document.addEventListener(
+    "load",
+    (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== "IMG") return;
+      if (!placeholders.has(img)) return;
+      if (PH.isPlaceholderUrl(img.currentSrc || img.getAttribute("src"))) {
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (img.getAttribute(LOADING_ATTR) === "true") return;
+      clearCtlTrackingAttributes(img);
+    },
+    true
+  );
+
+  // The page gave a blocked <video> a source that loads normally.
+  document.addEventListener(
+    "loadedmetadata",
+    (e) => {
+      const video = e.target;
+      if (!video || video.tagName !== "VIDEO") return;
+      if (video.getAttribute(BLOCKED_ATTR) !== "true") return;
+      if (video.getAttribute(LOADING_ATTR) === "true") return;
+      finishVideo(video);
+    },
+    true
+  );
+
+  // Custom players often cover the <video> with their own play button. A play() the user
+  // just triggered on a blocked video counts as a tap on the placeholder.
+  document.addEventListener(
+    "play",
+    (e) => {
+      const video = e.target;
+      if (!video || video.tagName !== "VIDEO") return;
+      if (video.getAttribute(BLOCKED_ATTR) !== "true") return;
+      if (video.getAttribute(LOADING_ATTR) === "true") return;
+      if (!hasTransientUserActivation()) return;
+      loadBlockedVideo(video);
+    },
+    true
+  );
+
+  // Tap/click on a blocked placeholder loads it instead of navigating parent links.
   document.addEventListener(
     "click",
     (e) => {
       const target = e.target;
       if (!target || typeof target.closest !== "function") return;
-      const img = target.closest(`img[${BLOCKED_ATTR}="true"]`);
-      if (!img) return;
+      const el = target.closest(`img[${BLOCKED_ATTR}="true"], video[${BLOCKED_ATTR}="true"]`);
+      if (!el) return;
 
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
 
-      loadBlockedImage(img);
+      if (el.tagName === "VIDEO") {
+        loadBlockedVideo(el);
+      } else {
+        loadBlockedImage(el);
+      }
     },
     true
   );
 
-  function scanAlreadyFailedImages() {
+  function scanAlreadyFailedMedia() {
     if (!pageActive) return;
     document.querySelectorAll("img").forEach((img) => {
       if (
@@ -515,12 +1142,17 @@
         inspectFailedImage(img, false);
       }
     });
+    document.querySelectorAll("video").forEach((video) => {
+      if (video.error || video.networkState === NETWORK_NO_SOURCE) {
+        inspectFailedMedia(video, video, false);
+      }
+    });
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", scanAlreadyFailedImages, { once: true });
+    document.addEventListener("DOMContentLoaded", scanAlreadyFailedMedia, { once: true });
   } else {
-    scanAlreadyFailedImages();
+    scanAlreadyFailedMedia();
   }
 
   // Query initial page state (enabled + whitelist) from background.
@@ -545,25 +1177,38 @@
   }
 
   function refreshInlineBackgroundImages() {
+    const restore = [];
     document.querySelectorAll('[style*="background"]').forEach((el) => {
       const bg = el.style && el.style.backgroundImage;
       if (bg && bg.includes("url(")) {
         el.style.backgroundImage = "none";
-        // Force style recalculation so Gecko re-fetches the now-allowed background image.
-        void el.offsetHeight;
-        el.style.backgroundImage = bg;
+        restore.push([el, bg]);
       }
     });
+    if (restore.length === 0) return;
+    // One forced style flush for all of them (not one per element), so Gecko re-fetches
+    // the now-allowed background images.
+    void document.documentElement.offsetHeight;
+    for (const [el, bg] of restore) el.style.backgroundImage = bg;
   }
 
-  async function loadAllBlockedInDocument() {
-    const blockedImgs = Array.from(document.querySelectorAll(`img[${BLOCKED_ATTR}="true"]`));
-    const BATCH_SIZE = 4;
-    for (let i = 0; i < blockedImgs.length; i += BATCH_SIZE) {
-      const batch = blockedImgs.slice(i, i + BATCH_SIZE);
-      await Promise.all(batch.map((img) => loadBlockedImage(img)));
+  async function inBatches(items, size, run) {
+    for (let i = 0; i < items.length; i += size) {
+      await Promise.all(items.slice(i, i + size).map(run));
     }
-    return blockedImgs.length;
+  }
+
+  // "Load all" loads images first, then makes videos ready without playing them.
+  async function loadAllBlockedInDocument() {
+    const imgs = Array.from(document.querySelectorAll(`img[${BLOCKED_ATTR}="true"]`));
+    const videos = Array.from(document.querySelectorAll(`video[${BLOCKED_ATTR}="true"]`));
+    const urls = new Set();
+    for (const el of imgs.concat(videos)) {
+      if (el.dataset && el.dataset.ctlUrl) urls.add(el.dataset.ctlUrl);
+    }
+    await inBatches(imgs, 4, (img) => loadBlockedImage(img));
+    await inBatches(videos, 2, (video) => loadBlockedVideo(video, false));
+    return { images: imgs.length, videos: videos.length, urls };
   }
 
   // Handle commands from Popup ("Load all images on this page").
@@ -578,26 +1223,29 @@
       }
 
       return (async () => {
-        const imgCount = await loadAllBlockedInDocument();
-        let extraCount = 0;
+        const done = await loadAllBlockedInDocument();
+        let extraImages = 0;
+        let extraVideos = 0;
         try {
-          const releaseRes = await browser.runtime.sendMessage({
-            type: "ALLOW_TAB_BLOCKED_URLS"
-          });
-          if (releaseRes && Array.isArray(releaseRes.allowedUrls) && releaseRes.allowedUrls.length > 0) {
-            extraCount = releaseRes.allowedUrls.length;
-            refreshInlineBackgroundImages();
-          }
+          const res = await browser.runtime.sendMessage({ type: "ALLOW_TAB_BLOCKED_URLS" });
+          const list = (key) => (res && Array.isArray(res[key]) ? res[key] : []);
+          // Anything this document did not already load itself, such as CSS backgrounds
+          // or media in subframes, counts once here.
+          const notHere = (u) => !done.urls.has(u);
+          extraImages = list("allowedUrls").filter(notHere).length;
+          extraVideos = list("videoUrls").filter(notHere).length;
+          if (list("allowedUrls").length > 0) refreshInlineBackgroundImages();
         } catch (_) {}
-        return { ok: true, count: imgCount + extraCount };
+        return { ok: true, images: done.images + extraImages, videos: done.videos + extraVideos };
       })();
     }
 
     return undefined;
   });
 
-  // Clean up object URLs on page unload.
-  window.addEventListener("pagehide", () => {
+  // Clean up object URLs when the page goes away for good (keep them for back/forward cache).
+  window.addEventListener("pagehide", (e) => {
+    if (e.persisted) return;
     for (const url of createdObjectUrls) {
       try {
         URL.revokeObjectURL(url);

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Image Data Saver",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "default_locale": "en",
   "description": "__MSG_extDescription__",
   "homepage_url": "https://github.com/zzskm/image-data-saver",
@@ -31,6 +31,7 @@
         "lib/settings.js",
         "lib/filter.js",
         "lib/i18n.js",
+        "lib/placeholder.js",
         "content.js"
       ],
       "run_at": "document_start",

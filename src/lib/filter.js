@@ -52,6 +52,53 @@
     return null;
   }
 
+  function findHeader(responseHeaders, name) {
+    if (!Array.isArray(responseHeaders)) return null;
+    for (const header of responseHeaders) {
+      if (header && typeof header.name === "string" && header.name.toLowerCase() === name) {
+        return String(header.value || "");
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Full file size of a response. Media servers answer the browser's Range requests with
+   * 206 + "Content-Range: bytes 0-1023/5242880", where Content-Length is only the chunk.
+   * Returns null when the size is unknown (no headers, or "bytes 0-1023/*").
+   */
+  function parseTotalSize(responseHeaders) {
+    const range = findHeader(responseHeaders, "content-range");
+    if (range !== null) {
+      const m = /\/\s*(\d+)\s*$/.exec(range);
+      return m ? parseInt(m[1], 10) : null;
+    }
+    return parseContentLength(responseHeaders);
+  }
+
+  const VIDEO_EXTENSION_RE = /\.(mp4|m4v|webm|mov|mkv|ogv|3gp|avi|wmv|flv)$/i;
+
+  function urlPath(url) {
+    try {
+      return new URL(url).pathname;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  /**
+   * Whether a "media" response is a video we can put a placeholder on. Audio, subtitles and
+   * playlists always pass; generic types (octet-stream, none) count only with a video extension.
+   */
+  function isVideoResponse(contentType, url) {
+    const type = String(contentType || "").toLowerCase();
+    if (type.startsWith("video/")) return true;
+    if (type.startsWith("audio/") || type.startsWith("text/") || type.startsWith("image/")) {
+      return false;
+    }
+    return VIDEO_EXTENSION_RE.test(urlPath(url));
+  }
+
   function parseContentType(responseHeaders) {
     if (!Array.isArray(responseHeaders)) return "";
     for (const header of responseHeaders) {
@@ -84,17 +131,22 @@
    */
   function decideOnBeforeRequest({
     url,
+    resourceType,
     pageHost,
     settings,
     cachedUrls,
     allowedFallbackUrls,
     tabAllowedUrls
   }) {
+    const isMedia = resourceType === "media";
     if (!settings || !settings.enabled) {
       return { action: "allow", reason: "disabled" };
     }
     if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
       return { action: "allow", reason: "non_http" };
+    }
+    if (isMedia && settings.blockVideos === false) {
+      return { action: "allow", reason: "videos_not_blocked" };
     }
     if (settingsLib && settingsLib.isHostWhitelisted(pageHost, settings.whitelistedHosts)) {
       return { action: "allow", reason: "whitelisted_host" };
@@ -109,6 +161,10 @@
     // and content.js will render the Blob instantaneously from IndexedDB.
     if (cachedUrls && cachedUrls.has(url)) {
       return { action: "cancel", reason: "cached" };
+    }
+    // Media requests can be audio, which is never blocked: decide once the Content-Type is known.
+    if (isMedia) {
+      return { action: "defer", reason: "check_media" };
     }
     // If threshold is 0 KB (block everything), cancel right here at onBeforeRequest (0 bytes).
     if (settings.maxAllowedSizeKB === 0) {
@@ -132,6 +188,7 @@
    */
   function decideOnHeadersReceived({
     url,
+    resourceType,
     pageHost,
     statusCode,
     responseHeaders,
@@ -139,11 +196,15 @@
     allowedFallbackUrls,
     tabAllowedUrls
   }) {
-    const sizeBytes = parseContentLength(responseHeaders);
+    const isMedia = resourceType === "media";
+    const sizeBytes = parseTotalSize(responseHeaders);
     const contentType = parseContentType(responseHeaders);
 
     if (!settings || !settings.enabled) {
       return { action: "allow", reason: "disabled", sizeBytes, contentType };
+    }
+    if (isMedia && settings.blockVideos === false) {
+      return { action: "allow", reason: "videos_not_blocked", sizeBytes, contentType };
     }
     if (settingsLib && settingsLib.isHostWhitelisted(pageHost, settings.whitelistedHosts)) {
       return { action: "allow", reason: "whitelisted_host", sizeBytes, contentType };
@@ -157,6 +218,9 @@
     // Never treat redirects (3xx) or error responses (4xx/5xx) as blocked images.
     if (typeof statusCode === "number" && (statusCode < 200 || statusCode >= 300)) {
       return { action: "allow", reason: "non_2xx", sizeBytes, contentType };
+    }
+    if (isMedia && !isVideoResponse(contentType, url)) {
+      return { action: "allow", reason: "not_video", sizeBytes, contentType };
     }
     // Always allow tiny SVG icons / vector graphics (typically UI icons).
     if (contentType === "image/svg+xml" && (sizeBytes === null || sizeBytes <= 65536)) {
@@ -232,7 +296,9 @@
   const api = {
     matchesThumbnailPattern,
     parseContentLength,
+    parseTotalSize,
     parseContentType,
+    isVideoResponse,
     resolvePageHost,
     decideOnBeforeRequest,
     decideOnHeadersReceived,

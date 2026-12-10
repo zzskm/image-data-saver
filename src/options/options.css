@@ -1,257 +1,301 @@
-:root {
-  color-scheme: light dark;
-  --bg: #f8fafc;
-  --card: #ffffff;
-  --border: #e2e8f0;
-  --text: #0f172a;
-  --muted: #64748b;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --danger: #dc2626;
-  --input-bg: #ffffff;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f172a;
-    --card: #1e293b;
-    --border: #334155;
-    --text: #f8fafc;
-    --muted: #94a3b8;
-    --primary: #3b82f6;
-    --primary-hover: #2563eb;
-    --danger: #f87171;
-    --input-bg: #0f172a;
-  }
-}
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
 .page {
-  max-width: 680px;
+  max-width: 640px;
   margin: 0 auto;
-  padding: 20px 16px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  /* Room at the bottom so the save message never sits on the last control. */
+  padding: var(--space-5) var(--space-4) 88px;
 }
 
 .header {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
 }
 
 .logo {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+  flex-shrink: 0;
 }
 
 h1 {
-  margin: 0;
   font-size: 20px;
+  font-weight: 600;
+}
+
+.load-error {
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+}
+
+/* Sections are separated by space and a hairline, not by boxes. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--rule);
 }
 
 h2 {
-  margin: 0 0 4px;
   font-size: 16px;
+  font-weight: 600;
 }
 
-.desc {
-  margin: 2px 0 0;
-  font-size: 13px;
-  color: var(--muted);
+/* Advanced: closed by default; the heading itself is the toggle. */
+details.section {
+  display: block;
 }
 
-.card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px;
+.advanced summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  margin: calc(-1 * var(--space-2)) 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.advanced summary::-webkit-details-marker {
+  display: none;
+}
+
+.advanced summary::before {
+  content: "";
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin: 0 5px 0 2px;
+  border-right: 2px solid var(--ink-2);
+  border-bottom: 2px solid var(--ink-2);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+.advanced[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.advanced summary:hover h2 {
+  color: var(--accent);
+}
+
+.section-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.autosave-note {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+
+h2 + .hint {
+  margin-top: calc(-1 * var(--space-3));
+}
+
+.hint {
+  display: block;
+  color: var(--ink-2);
+  font-size: 13px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .field-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
-.field-title {
+.field-title,
+.check-title {
   font-weight: 600;
-}
-
-.field-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 input[type="number"],
 input[type="text"],
 textarea {
   width: 100%;
+  min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--input-bg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  /* 16px keeps mobile browsers from zooming in when the field is focused. */
+  font-size: 16px;
+}
+
+input[type="number"]:hover,
+input[type="text"]:hover,
+textarea:hover {
+  border-color: var(--ink-2);
+}
+
+input[type="number"]:focus-visible,
+input[type="text"]:focus-visible,
+textarea:focus-visible {
+  border-color: var(--accent);
 }
 
 textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+  font-size: 14px;
   resize: vertical;
 }
 
 .inline-input {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   max-width: 180px;
 }
 
 .unit {
+  color: var(--ink-2);
   font-weight: 600;
-  color: var(--muted);
 }
 
-.checkbox-row {
+.check {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-3);
   cursor: pointer;
 }
 
-.checkbox-row input {
-  margin-top: 3px;
-  width: 18px;
-  height: 18px;
+.check input {
   flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
 }
 
-.checkbox-row small {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
+.check .hint {
   margin-top: 2px;
 }
 
 .grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
 }
 
 .add-row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
+.add-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.add-row .btn,
+.row .btn,
+.field-header .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.add-row .btn {
+  min-height: 44px;
+}
+
+/* Saved sites read as a list: one host per row, a hairline between rows. */
 .host-list {
-  list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  list-style: none;
 }
 
 .host-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  gap: var(--space-2);
+  min-height: 48px;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.host-item:first-child {
+  border-top: 1px solid var(--rule);
+}
+
+.host-item:last-child {
+  border-bottom: 0;
 }
 
 .host-empty {
-  color: var(--muted);
+  color: var(--ink-2);
   font-size: 13px;
-  padding: 4px 0;
 }
 
-.stats-bar {
+.row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+  gap: var(--space-3);
 }
 
-.btn {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  min-height: 38px;
-  white-space: nowrap;
-}
-
-.btn-sm {
-  padding: 5px 10px;
-  min-height: 32px;
-  font-size: 12px;
-}
-
-.btn-primary {
-  background: var(--primary);
-  color: #ffffff;
-  border-color: var(--primary);
-}
-
-.btn-primary:hover {
-  background: var(--primary-hover);
-}
-
-.btn-danger {
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
-.btn-lg {
-  padding: 12px 24px;
-  font-size: 15px;
-  min-height: 44px;
-}
-
-.save-bar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
+/* Save results float at the bottom of the window, so they show wherever the change was made. */
 .toast {
-  font-size: 13px;
+  position: fixed;
+  bottom: var(--space-4);
+  left: 50%;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-4));
+  padding: 10px var(--space-4);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+
+.toast.is-shown {
+  display: flex;
+}
+
+.toast.is-error {
   font-weight: 600;
-  color: var(--primary);
+}
+
+.toast .btn {
+  min-height: 32px;
+  margin: -6px -8px -6px 0;
+  padding: 4px 8px;
+  color: inherit;
+  text-decoration: underline;
+}
+
+.toast .btn:hover:not(:disabled) {
+  background: transparent;
+  text-decoration-thickness: 2px;
+}
+
+input:disabled,
+textarea:disabled {
+  color: var(--ink-2);
+  cursor: default;
+}
+
+@media (max-width: 420px) {
+  .row {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

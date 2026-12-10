@@ -3,101 +3,119 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Image Data Saver - Settings</title>
+  <title>Image Data Saver settings</title>
+  <link rel="stylesheet" href="../theme.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
   <main class="page">
     <header class="header">
-      <img src="../icons/icon-48.png" alt="" class="logo">
-      <div>
-        <h1 data-i18n="optionsHeading">Image Data Saver Settings</h1>
-        <p class="desc" data-i18n="optionsSubtitle">Keep small thumbnails, block heavy images until tapped, and reuse loaded images from local cache.</p>
-      </div>
+      <img src="../icons/icon-48.png" alt="" class="logo" width="32" height="32">
+      <h1 data-i18n="optionsHeading">Image Data Saver settings</h1>
     </header>
 
-    <section class="card">
-      <h2 data-i18n="optionsSec1Title">1. Thumbnail &amp; Size Threshold</h2>
+    <p class="load-error" id="loadError" role="alert" hidden></p>
 
-      <label class="field">
-        <span class="field-title" data-i18n="optionsMaxSizeTitle">Max auto-allowed image size (KB)</span>
-        <span class="field-hint" data-i18n="optionsMaxSizeHint">
-          Images up to this Content-Length load automatically as thumbnails/icons. Set to 0 to block all images. (Recommended: 50 KB)
-        </span>
+    <section class="section" aria-labelledby="sizeTitle">
+      <h2 id="sizeTitle" data-i18n="optionsSec1Title">Size limit</h2>
+
+      <div class="field">
+        <label class="field-title" for="maxAllowedSizeKB" data-i18n="optionsMaxSizeTitle">Load automatically up to</label>
         <div class="inline-input">
-          <input type="number" id="maxAllowedSizeKB" min="0" max="51200" step="10">
+          <input type="number" id="maxAllowedSizeKB" class="size" min="0" max="51200" step="10" aria-describedby="maxSizeHint">
           <span class="unit">KB</span>
         </div>
-      </label>
+        <p class="hint" id="maxSizeHint" data-i18n="optionsMaxSizeHint">Anything bigger waits for a tap. 0 holds back every image. 50 KB keeps most thumbnails and icons.</p>
+      </div>
 
-      <label class="checkbox-row">
+      <label class="check">
         <input type="checkbox" id="blockUnknownSize">
         <span>
-          <strong data-i18n="optionsBlockUnknownTitle">Block images with unknown size (no Content-Length)</strong>
-          <small data-i18n="optionsBlockUnknownHint">Block images when the server omits file size headers.</small>
+          <span class="check-title" data-i18n="optionsBlockUnknownTitle">Hold back images of unknown size</span>
+          <span class="hint" data-i18n="optionsBlockUnknownHint">Some servers don't say how big an image is before sending it.</span>
         </span>
       </label>
 
-      <label class="checkbox-row">
-        <input type="checkbox" id="allowThumbnailPatterns">
+      <label class="check">
+        <input type="checkbox" id="blockVideos">
         <span>
-          <strong data-i18n="optionsAllowPatternsTitle">Auto-allow thumbnail URL patterns</strong>
-          <small data-i18n="optionsAllowPatternsHint">Immediately allow URLs matching the patterns below (e.g. /mini/, /thumb/) unless threshold is 0 KB.</small>
+          <span class="check-title" data-i18n="optionsBlockVideosTitle">Hold back large videos (mp4, webm)</span>
+          <span class="hint" data-i18n="optionsBlockVideosHint">Videos over the limit play when you tap them. Audio always plays.</span>
         </span>
-      </label>
-
-      <label class="field">
-        <div class="field-header">
-          <span class="field-title" data-i18n="optionsPatternsListTitle">Thumbnail URL patterns (one per line)</span>
-          <button type="button" class="btn btn-sm" id="resetPatternsBtn" data-i18n="optionsResetPatterns">Reset defaults</button>
-        </div>
-        <span class="field-hint" data-i18n="optionsPatternsListHint">Supports plain substrings (case-insensitive) or re:&lt;regex&gt; patterns.</span>
-        <textarea id="thumbnailPatterns" rows="7" spellcheck="false"></textarea>
       </label>
     </section>
 
-    <section class="card">
-      <h2 data-i18n="optionsSec2Title">2. Site Exceptions (Whitelist)</h2>
-      <p class="field-hint" data-i18n="optionsSec2Hint">Images are never blocked on listed domains (including subdomains).</p>
+    <section class="section" aria-labelledby="sitesTitle">
+      <h2 id="sitesTitle" data-i18n="optionsSec2Title">Sites that always load</h2>
+      <p class="hint" data-i18n="optionsSec2Hint">Nothing is held back on these sites or their subdomains.</p>
 
-      <div class="add-row">
-        <input type="text" id="newHostInput" data-i18n-placeholder="optionsHostPlaceholder" placeholder="e.g. maps.google.com or example.com">
-        <button type="button" class="btn btn-primary" id="addHostBtn" data-i18n="optionsAddHost">Add</button>
+      <div class="field">
+        <label class="field-title" for="newHostInput" data-i18n="optionsHostLabel">Add a site</label>
+        <div class="add-row">
+          <input type="text" id="newHostInput" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+            data-i18n-placeholder="optionsHostPlaceholder" placeholder="news.example.com">
+          <button type="button" class="btn" id="addHostBtn" data-i18n="optionsAddHost">Add</button>
+        </div>
       </div>
 
       <ul class="host-list" id="hostList"></ul>
     </section>
 
-    <section class="card">
-      <h2 data-i18n="optionsSec3Title">3. Local Cache (IndexedDB) &amp; Fallback List</h2>
+    <section class="section" aria-labelledby="cacheTitle">
+      <h2 id="cacheTitle" data-i18n="optionsSec3Title">Kept on this device</h2>
+      <p class="hint" data-i18n="optionsCacheHint">Images and short videos you tap are kept here and load without data next time. The oldest go first when it's full.</p>
 
       <div class="grid-2">
-        <label class="field">
-          <span class="field-title" data-i18n="optionsCacheMaxItems">Max cached images</span>
-          <input type="number" id="cacheMaxItems" min="10" max="5000" step="10">
-        </label>
-        <label class="field">
-          <span class="field-title" data-i18n="optionsCacheMaxMB">Max cache size (MB)</span>
-          <input type="number" id="cacheMaxMB" min="5" max="2048" step="10">
-        </label>
+        <div class="field">
+          <label class="field-title" for="cacheMaxItems" data-i18n="optionsCacheMaxItems">Keep up to (files)</label>
+          <input type="number" id="cacheMaxItems" class="size" min="10" max="5000" step="10">
+        </div>
+        <div class="field">
+          <label class="field-title" for="cacheMaxMB" data-i18n="optionsCacheMaxMB">Keep up to (MB)</label>
+          <input type="number" id="cacheMaxMB" class="size" min="5" max="2048" step="10">
+        </div>
       </div>
 
-      <div class="stats-bar">
-        <span id="cacheStatsText">Cache: 0 · 0 B</span>
-        <button type="button" class="btn btn-danger" id="clearCacheBtn" data-i18n="optionsClearCache">Clear image cache</button>
-      </div>
-
-      <div class="stats-bar">
-        <span id="fallbackStatsText">CSP fallback allowed URLs: 0</span>
-        <button type="button" class="btn btn-sm" id="clearFallbackBtn" data-i18n="optionsClearFallback">Reset fallback list</button>
+      <div class="row">
+        <span id="cacheStatsText"></span>
+        <button type="button" class="btn" id="clearCacheBtn" data-i18n="optionsClearCache">Delete kept files</button>
       </div>
     </section>
 
-    <div class="save-bar">
-      <button type="button" class="btn btn-primary btn-lg" id="saveBtn" data-i18n="optionsSaveBtn">Save settings</button>
-      <span class="toast" id="toast" role="status" aria-live="polite"></span>
-    </div>
+    <details class="section advanced">
+      <summary><h2 data-i18n="optionsAdvancedTitle">Advanced</h2></summary>
+      <div class="section-body">
+        <label class="check">
+          <input type="checkbox" id="allowThumbnailPatterns">
+          <span>
+            <span class="check-title" data-i18n="optionsAllowPatternsTitle">Always load images whose address looks like a thumbnail</span>
+            <span class="hint" data-i18n="optionsAllowPatternsHint">Uses the list below, at any size. Ignored when the limit is 0.</span>
+          </span>
+        </label>
+
+        <div class="field">
+          <div class="field-header">
+            <label class="field-title" for="thumbnailPatterns" data-i18n="optionsPatternsListTitle">Thumbnail addresses</label>
+            <button type="button" class="btn btn-text" id="resetPatternsBtn" data-i18n="optionsResetPatterns">Restore defaults</button>
+          </div>
+          <textarea id="thumbnailPatterns" rows="7" spellcheck="false" aria-describedby="patternsHint"></textarea>
+          <p class="hint" id="patternsHint" data-i18n="optionsPatternsListHint">One per line. Text matches anywhere in the address; start a line with re: for a regular expression.</p>
+        </div>
+
+        <div class="row">
+          <span>
+            <span id="fallbackStatsText"></span>
+            <span class="hint" data-i18n="optionsFallbackHint">Their sites refuse kept copies, so they load straight from the site.</span>
+          </span>
+          <button type="button" class="btn" id="clearFallbackBtn" data-i18n="optionsClearFallback">Check them again</button>
+        </div>
+      </div>
+    </details>
+
+    <p class="hint autosave-note" data-i18n="optionsAutosaveNote">Changes are saved as you make them.</p>
   </main>
+
+  <p class="toast" id="toast" role="status" aria-live="polite"></p>
 
   <script src="../lib/settings.js"></script>
   <script src="../lib/i18n.js"></script>

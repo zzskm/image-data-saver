@@ -9,58 +9,172 @@
   const toggleEnabled = document.getElementById("toggleEnabled");
   const statusText = document.getElementById("statusText");
   const currentHostEl = document.getElementById("currentHost");
-  const blockedCountBadge = document.getElementById("blockedCountBadge");
+  const heldSummary = document.getElementById("heldSummary");
+  const heldDetail = document.getElementById("heldDetail");
   const toggleWhitelistBtn = document.getElementById("toggleWhitelistBtn");
   const loadAllBtn = document.getElementById("loadAllBtn");
-  const thresholdValue = document.getElementById("thresholdValue");
   const thresholdChips = document.querySelectorAll("#thresholdChips .chip");
   const cacheMeta = document.getElementById("cacheMeta");
   const clearCacheBtn = document.getElementById("clearCacheBtn");
   const openOptionsBtn = document.getElementById("openOptionsBtn");
 
+  const SIZE_MARKER = "{size}";
+
   let activeTabId = -1;
   let activeHost = "";
+  let cacheBytes = 0;
+  let loadAllBusy = false;
+  let clearConfirmTimer = 0;
 
-  function renderStatus(status) {
-    const { settings, cacheStats, tabHost, tabWhitelisted, tabBlockedCount } = status;
+  // "5 images, 2 videos" in English, "画像 5 件、動画 2 件" in Japanese.
+  function formatList(parts) {
+    return parts.join(t("popupListSeparator") || ", ");
+  }
 
-    toggleEnabled.checked = Boolean(settings.enabled);
-    if (!settings.enabled) {
-      statusText.textContent = t("statusPaused");
-    } else if (tabWhitelisted) {
-      statusText.textContent = t("statusSiteWhitelisted");
-    } else if (settings.maxAllowedSizeKB === 0) {
-      statusText.textContent = t("statusBlockingAll");
-    } else {
-      statusText.textContent = t("statusBlockingOverKB", [settings.maxAllowedSizeKB]);
+  // English says "1 image" but "2 images"; every locale defines both keys.
+  function tn(key, count, substitutions) {
+    return t(count === 1 ? `${key}One` : key, substitutions);
+  }
+
+  function statusLine(settings, tabWhitelisted) {
+    if (!settings.enabled) return t("statusPaused");
+    if (tabWhitelisted) return t("statusSiteWhitelisted");
+    const withVideos = settings.blockVideos !== false;
+    if (settings.maxAllowedSizeKB === 0) {
+      return t(withVideos ? "statusBlockingAllWithVideos" : "statusBlockingAll");
+    }
+    return t(withVideos ? "statusBlockingOverKBWithVideos" : "statusBlockingOverKB", [
+      settings.maxAllowedSizeKB
+    ]);
+  }
+
+  function heldCounts(status) {
+    const held = status.tabBlocked;
+    return held && typeof held.images === "number"
+      ? held
+      : { images: 0, videos: 0, bytes: 0, unknown: 0 };
+  }
+
+  // "5 images, 2 videos", leaving out a kind there is none of.
+  function countParts(images, videos) {
+    const parts = [];
+    if (images > 0) parts.push(tn("popupHeldImages", images, [images]));
+    if (videos > 0) parts.push(tn("popupHeldVideos", videos, [videos]));
+    return parts;
+  }
+
+  function renderHeld(held, isWebPage) {
+    heldSummary.replaceChildren();
+    heldDetail.textContent = "";
+    heldSummary.hidden = !isWebPage;
+    heldDetail.hidden = true;
+    if (!isWebPage) return;
+
+    if (held.images + held.videos === 0) {
+      heldSummary.textContent = t("popupHeldNone");
+      return;
     }
 
+    const parts = countParts(held.images, held.videos);
+
+    if (held.bytes <= 0) {
+      // Nothing on this page told us its size (for example with the 0 KB limit).
+      heldSummary.textContent = t("popupHeldList", [formatList(parts)]);
+      return;
+    }
+
+    // Only sizes the servers reported are added up; anything unknown makes it "at least".
+    const text = t(held.unknown > 0 ? "popupHeldWeightAtLeast" : "popupHeldWeight", [SIZE_MARKER]);
+    const sizeEl = document.createElement("span");
+    sizeEl.className = "size";
+    sizeEl.textContent = formatBytes(held.bytes);
+    const at = text.indexOf(SIZE_MARKER);
+    if (at < 0) {
+      heldSummary.append(sizeEl, " ", text);
+    } else {
+      heldSummary.append(text.slice(0, at), sizeEl, text.slice(at + SIZE_MARKER.length));
+    }
+
+    if (held.unknown > 0) parts.push(t("popupHeldUnknown", [held.unknown]));
+    heldDetail.textContent = formatList(parts);
+    heldDetail.hidden = false;
+  }
+
+  function renderLoadAll(held, isWebPage, tabWhitelisted) {
+    if (loadAllBusy) return;
+    const total = held.images + held.videos;
+    // On an allowed site nothing new is held back; the button only matters if something still is.
+    loadAllBtn.disabled = !isWebPage || (tabWhitelisted && total === 0);
+    const hasHeld = isWebPage && total > 0;
+    loadAllBtn.classList.toggle("btn-primary", hasHeld);
+    loadAllBtn.textContent = hasHeld
+      ? t("popupLoadList", [formatList(countParts(held.images, held.videos))])
+      : t("popupLoadAll");
+  }
+
+  function renderCache(cacheStats) {
+    const count = cacheStats ? cacheStats.count : 0;
+    cacheBytes = cacheStats ? cacheStats.totalBytes : 0;
+    cacheMeta.textContent =
+      count > 0 ? tn("popupCacheMeta", count, [count, formatBytes(cacheBytes)]) : t("popupCacheEmpty");
+    if (!clearConfirmTimer) clearCacheBtn.disabled = count === 0;
+  }
+
+  function renderStatus(status) {
+    const { settings, cacheStats, tabHost, tabWhitelisted } = status;
+
+    toggleEnabled.hidden = false;
+    toggleEnabled.disabled = false;
+    toggleEnabled.checked = Boolean(settings.enabled);
+    statusText.textContent = statusLine(settings, tabWhitelisted);
+
     activeHost = tabHost || "";
+    const isWebPage = activeTabId >= 0 && Boolean(activeHost);
     currentHostEl.textContent = activeHost || t("popupNotWebPage");
-    blockedCountBadge.textContent = t("popupBlockedBadge", [tabBlockedCount || 0]);
+
+    const held = heldCounts(status);
+    renderHeld(held, isWebPage);
+    renderLoadAll(held, isWebPage, tabWhitelisted);
 
     toggleWhitelistBtn.disabled = !activeHost;
-    toggleWhitelistBtn.classList.toggle("active", Boolean(tabWhitelisted));
     toggleWhitelistBtn.textContent = tabWhitelisted
       ? t("popupWhitelistRemove")
       : t("popupWhitelistAdd");
 
-    loadAllBtn.disabled = activeTabId < 0 || !activeHost;
-
-    thresholdValue.textContent =
-      settings.maxAllowedSizeKB === 0
-        ? t("popupThresholdAllBlocked")
-        : t("popupThresholdUpToKB", [settings.maxAllowedSizeKB]);
-
     thresholdChips.forEach((chip) => {
-      const kb = Number(chip.dataset.kb);
-      chip.classList.toggle("active", kb === settings.maxAllowedSizeKB);
+      chip.disabled = false;
+      chip.setAttribute("aria-pressed", String(Number(chip.dataset.kb) === settings.maxAllowedSizeKB));
     });
 
-    const count = cacheStats ? cacheStats.count : 0;
-    const sizeLabel =
-      cacheStats && cacheStats.totalBytes > 0 ? formatBytes(cacheStats.totalBytes) : "0 B";
-    cacheMeta.textContent = t("popupCacheMeta", [count, sizeLabel]);
+    renderCache(cacheStats);
+  }
+
+  // The background page did not answer: say so instead of showing zeros and an "off" switch.
+  function renderUnavailable() {
+    statusText.textContent = t("statusUnavailable");
+    // A greyed "off" switch would read as "paused", which is not what happened.
+    toggleEnabled.hidden = true;
+    toggleEnabled.disabled = true;
+    currentHostEl.textContent = "";
+    heldSummary.hidden = true;
+    heldDetail.hidden = true;
+    loadAllBtn.disabled = true;
+    toggleWhitelistBtn.disabled = true;
+    thresholdChips.forEach((chip) => {
+      chip.disabled = true;
+    });
+    resetClearButton();
+    clearCacheBtn.disabled = true;
+    cacheMeta.textContent = "";
+  }
+
+  async function send(message) {
+    try {
+      return await browser.runtime.sendMessage(message);
+    } catch (_) {
+      renderUnavailable();
+      return null;
+    }
   }
 
   async function refresh() {
@@ -75,26 +189,32 @@
         tabId: activeTabId,
         tabHost
       });
-      if (status) renderStatus(status);
+      if (status && status.settings) {
+        renderStatus(status);
+      } else {
+        renderUnavailable();
+      }
     } catch (_) {
-      statusText.textContent = t("statusUnavailable");
+      renderUnavailable();
     }
   }
 
+  function resetClearButton() {
+    clearTimeout(clearConfirmTimer);
+    clearConfirmTimer = 0;
+    clearCacheBtn.classList.remove("is-confirming");
+    clearCacheBtn.textContent = t("popupClearCache");
+  }
+
   toggleEnabled.addEventListener("change", async () => {
-    await browser.runtime.sendMessage({
-      type: "UPDATE_SETTINGS",
-      patch: { enabled: toggleEnabled.checked }
-    });
-    await refresh();
+    if (await send({ type: "UPDATE_SETTINGS", patch: { enabled: toggleEnabled.checked } })) {
+      await refresh();
+    }
   });
 
   toggleWhitelistBtn.addEventListener("click", async () => {
     if (!activeHost) return;
-    await browser.runtime.sendMessage({
-      type: "TOGGLE_HOST_WHITELIST",
-      host: activeHost
-    });
+    if (!(await send({ type: "TOGGLE_HOST_WHITELIST", host: activeHost }))) return;
     await refresh();
     if (activeTabId >= 0) {
       browser.tabs.reload(activeTabId).catch(() => {});
@@ -103,38 +223,45 @@
 
   loadAllBtn.addEventListener("click", async () => {
     if (activeTabId < 0) return;
+    loadAllBusy = true;
     loadAllBtn.disabled = true;
     loadAllBtn.textContent = t("popupLoadingAll");
     try {
       const res = await browser.tabs.sendMessage(activeTabId, { type: "LOAD_ALL_IMAGES" });
-      const count = res && typeof res.count === "number" ? res.count : 0;
+      const parts = countParts((res && res.images) || 0, (res && res.videos) || 0);
       loadAllBtn.textContent =
-        count > 0 ? t("popupLoadedCount", [count]) : t("popupLoadedNone");
+        parts.length > 0 ? t("popupLoadedList", [formatList(parts)]) : t("popupLoadedNone");
     } catch (_) {
       loadAllBtn.textContent = t("popupReloadToRetry");
     }
     setTimeout(async () => {
-      loadAllBtn.textContent = t("popupLoadAll");
+      loadAllBusy = false;
       await refresh();
-    }, 1200);
+    }, 1500);
   });
 
   thresholdChips.forEach((chip) => {
     chip.addEventListener("click", async () => {
       const kb = Number(chip.dataset.kb);
-      await browser.runtime.sendMessage({
-        type: "UPDATE_SETTINGS",
-        patch: { maxAllowedSizeKB: kb }
-      });
-      await refresh();
+      if (await send({ type: "UPDATE_SETTINGS", patch: { maxAllowedSizeKB: kb } })) {
+        await refresh();
+      }
     });
   });
 
   clearCacheBtn.addEventListener("click", async () => {
+    // Saved images cost data to download again, so the first tap only asks.
+    if (!clearConfirmTimer) {
+      clearCacheBtn.classList.add("is-confirming");
+      clearCacheBtn.textContent = t("confirmClear", [formatBytes(cacheBytes)]);
+      clearConfirmTimer = setTimeout(resetClearButton, 4000);
+      return;
+    }
+    resetClearButton();
     clearCacheBtn.disabled = true;
-    await browser.runtime.sendMessage({ type: "CLEAR_CACHE" });
-    await refresh();
-    clearCacheBtn.disabled = false;
+    if (await send({ type: "CLEAR_CACHE" })) {
+      await refresh();
+    }
   });
 
   openOptionsBtn.addEventListener("click", () => {

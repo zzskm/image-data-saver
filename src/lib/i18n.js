@@ -2,10 +2,16 @@
   "use strict";
 
   const FALLBACK_MESSAGES = {
-    placeholderTapWithSize: "🖼 Tap to view image ($1)",
-    placeholderTap: "🖼 Tap to view image",
-    placeholderLoading: "⏳ Loading image...",
-    placeholderRetry: "⚠️ Load failed · Tap to retry"
+    placeholderTapWithSize: "Tap to view image ($1)",
+    placeholderTap: "Tap to view image",
+    placeholderLoading: "Loading image…",
+    placeholderRetry: "Couldn't load. Tap to retry.",
+    placeholderVideoTapWithSize: "Tap to play video ($1)",
+    placeholderVideoTap: "Tap to play video",
+    phTapImage: "Tap to load image",
+    phTapVideo: "Tap to play video",
+    phLoading: "Loading…",
+    phRetry: "Couldn't load. Tap to retry"
   };
 
   function t(key, substitutions) {

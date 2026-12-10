@@ -4,73 +4,56 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Image Data Saver</title>
+  <link rel="stylesheet" href="../theme.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <main class="container">
-    <header class="header">
-      <div class="brand">
-        <img src="../icons/icon-48.png" alt="" class="brand-icon">
-        <div>
-          <h1>Image Data Saver</h1>
-          <p class="subtitle" id="statusText">...</p>
-        </div>
+  <main class="popup">
+    <header class="top">
+      <img src="../icons/icon-48.png" alt="" class="logo" width="28" height="28">
+      <div class="top-text">
+        <h1>Image Data Saver</h1>
+        <p class="status" id="statusText" aria-live="polite"></p>
       </div>
-      <label class="switch" data-i18n-aria-label="popupToggleAria" aria-label="Enable extension">
-        <input type="checkbox" id="toggleEnabled">
-        <span class="slider"></span>
-      </label>
+      <input type="checkbox" role="switch" class="switch" id="toggleEnabled" disabled
+        data-i18n-aria-label="popupToggleAria" aria-label="Enable extension">
     </header>
 
-    <section class="card" id="siteCard">
-      <div class="row-between">
-        <div>
-          <div class="label" data-i18n="popupCurrentSite">Current site</div>
-          <div class="host" id="currentHost">-</div>
-        </div>
-        <span class="badge" id="blockedCountBadge">0</span>
-      </div>
+    <section class="block site" id="siteCard" aria-labelledby="currentHost">
+      <h2 class="host" id="currentHost"></h2>
+      <p class="held" id="heldSummary" hidden></p>
+      <p class="held-detail" id="heldDetail" hidden></p>
       <div class="actions">
-        <button type="button" class="btn btn-secondary" id="toggleWhitelistBtn" data-i18n="popupWhitelistAdd" disabled>
-          Allow all on this site
+        <button type="button" class="btn" id="loadAllBtn" data-i18n="popupLoadAll" disabled>
+          Load all images on this page
         </button>
-        <button type="button" class="btn btn-primary" id="loadAllBtn" data-i18n="popupLoadAll" disabled>
-          Load all images on page
-        </button>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="row-between">
-        <span class="label" data-i18n="popupThresholdLabel">Auto-allow thumbnails</span>
-        <span class="value" id="thresholdValue">50 KB</span>
-      </div>
-      <p class="hint" data-i18n="popupThresholdHint">Small thumbnails and icons within the limit load automatically.</p>
-      <div class="chips" id="thresholdChips">
-        <button type="button" class="chip" data-kb="0" data-i18n="popupChipBlockAll">Block all</button>
-        <button type="button" class="chip" data-kb="30">30 KB</button>
-        <button type="button" class="chip" data-kb="50">50 KB</button>
-        <button type="button" class="chip" data-kb="100">100 KB</button>
-        <button type="button" class="chip" data-kb="200">200 KB</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="row-between">
-        <div>
-          <div class="label" data-i18n="popupCacheLabel">Local image cache</div>
-          <div class="cache-meta" id="cacheMeta">0 · 0 B</div>
-        </div>
-        <button type="button" class="btn btn-danger-outline" id="clearCacheBtn" data-i18n="popupClearCache">
-          Clear cache
+        <button type="button" class="btn" id="toggleWhitelistBtn" data-i18n="popupWhitelistAdd" disabled>
+          Always load everything on this site
         </button>
       </div>
     </section>
 
-    <footer class="footer">
-      <button type="button" class="btn btn-link" id="openOptionsBtn" data-i18n="popupOpenOptions">
-        More settings (URL patterns · Whitelist · Cache limits)
-      </button>
+    <section class="block">
+      <h2 class="block-title" id="thresholdTitle" data-i18n="popupThresholdLabel">Load automatically up to</h2>
+      <div class="segments" id="thresholdChips" role="group" aria-labelledby="thresholdTitle">
+        <button type="button" class="chip size" data-kb="0" aria-pressed="false">0 KB</button>
+        <button type="button" class="chip size" data-kb="30" aria-pressed="false">30 KB</button>
+        <button type="button" class="chip size" data-kb="50" aria-pressed="false">50 KB</button>
+        <button type="button" class="chip size" data-kb="100" aria-pressed="false">100 KB</button>
+        <button type="button" class="chip size" data-kb="200" aria-pressed="false">200 KB</button>
+      </div>
+    </section>
+
+    <section class="block cache">
+      <div>
+        <h2 class="block-title" data-i18n="popupCacheLabel">Kept on this device</h2>
+        <p class="cache-meta" id="cacheMeta"></p>
+      </div>
+      <button type="button" class="btn" id="clearCacheBtn" data-i18n="popupClearCache" disabled>Delete</button>
+    </section>
+
+    <footer class="block foot">
+      <button type="button" class="btn btn-text" id="openOptionsBtn" data-i18n="popupOpenOptions">All settings</button>
     </footer>
   </main>
 

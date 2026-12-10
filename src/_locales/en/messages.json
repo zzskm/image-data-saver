@@ -1,12 +1,9 @@
 {
-  "extName": {
-    "message": "Image Data Saver"
-  },
   "extDescription": {
     "message": "Keep small thumbnails, block heavy images until tapped, and reuse them from local cache. Built for Firefox & Android."
   },
   "placeholderTapWithSize": {
-    "message": "🖼 Tap to view image ($SIZE$)",
+    "message": "Tap to view image ($SIZE$)",
     "placeholders": {
       "size": {
         "content": "$1"
@@ -14,28 +11,51 @@
     }
   },
   "placeholderTap": {
-    "message": "🖼 Tap to view image"
+    "message": "Tap to view image"
   },
   "placeholderLoading": {
-    "message": "⏳ Loading image..."
+    "message": "Loading image…"
   },
   "placeholderRetry": {
-    "message": "⚠️ Load failed · Tap to retry"
+    "message": "Couldn't load. Tap to retry."
+  },
+  "placeholderVideoTapWithSize": {
+    "message": "Tap to play video ($SIZE$)",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "placeholderVideoTap": {
+    "message": "Tap to play video"
+  },
+  "phTapImage": {
+    "message": "Tap to load image"
+  },
+  "phTapVideo": {
+    "message": "Tap to play video"
+  },
+  "phLoading": {
+    "message": "Loading…"
+  },
+  "phRetry": {
+    "message": "Couldn't load. Tap to retry"
   },
   "popupToggleAria": {
     "message": "Enable extension"
   },
   "statusPaused": {
-    "message": "Paused (all images allowed)"
+    "message": "Paused. New pages load everything."
   },
   "statusSiteWhitelisted": {
-    "message": "Whitelisted on this site"
+    "message": "Everything loads on this site"
   },
   "statusBlockingAll": {
-    "message": "Blocking all images"
+    "message": "Every image waits for a tap"
   },
   "statusBlockingOverKB": {
-    "message": "Blocking images over $KB$ KB",
+    "message": "Images over $KB$ KB wait for a tap",
     "placeholders": {
       "kb": {
         "content": "$1"
@@ -43,73 +63,37 @@
     }
   },
   "statusUnavailable": {
-    "message": "Unable to read status"
-  },
-  "popupCurrentSite": {
-    "message": "Current site"
+    "message": "Something went wrong. Close this panel and open it again."
   },
   "popupNotWebPage": {
     "message": "Not a web page"
   },
-  "popupBlockedBadge": {
-    "message": "Blocked $COUNT$",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      }
-    }
-  },
   "popupWhitelistAdd": {
-    "message": "Allow all on this site"
+    "message": "Always load everything on this site"
   },
   "popupWhitelistRemove": {
-    "message": "Remove site exception"
+    "message": "Hold back heavy images on this site again"
   },
   "popupLoadAll": {
-    "message": "Load all images on page"
+    "message": "Load everything on this page"
   },
   "popupLoadingAll": {
-    "message": "Loading images..."
-  },
-  "popupLoadedCount": {
-    "message": "Loaded $COUNT$ images",
-    "placeholders": {
-      "count": {
-        "content": "$1"
-      }
-    }
+    "message": "Loading…"
   },
   "popupLoadedNone": {
-    "message": "No blocked images"
+    "message": "Nothing was held back"
   },
   "popupReloadToRetry": {
-    "message": "Reload page and try again"
+    "message": "Couldn't reach this page. Reload it and try again."
   },
   "popupThresholdLabel": {
-    "message": "Auto-allow thumbnails"
-  },
-  "popupThresholdAllBlocked": {
-    "message": "Block all"
-  },
-  "popupThresholdUpToKB": {
-    "message": "Up to $KB$ KB",
-    "placeholders": {
-      "kb": {
-        "content": "$1"
-      }
-    }
-  },
-  "popupThresholdHint": {
-    "message": "Small thumbnails and icons within the limit load automatically."
-  },
-  "popupChipBlockAll": {
-    "message": "Block all"
+    "message": "Load automatically up to"
   },
   "popupCacheLabel": {
-    "message": "Local image cache"
+    "message": "Kept on this device"
   },
   "popupCacheMeta": {
-    "message": "$COUNT$ items · $SIZE$",
+    "message": "$COUNT$ files, $SIZE$",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -120,58 +104,61 @@
     }
   },
   "popupClearCache": {
-    "message": "Clear cache"
+    "message": "Delete"
   },
   "popupOpenOptions": {
-    "message": "More settings (URL patterns · Whitelist · Cache limits)"
+    "message": "All settings"
   },
   "optionsPageTitle": {
-    "message": "Image Data Saver - Settings"
+    "message": "Image Data Saver settings"
   },
   "optionsHeading": {
-    "message": "Image Data Saver Settings"
-  },
-  "optionsSubtitle": {
-    "message": "Keep small thumbnails, block heavy images until tapped, and reuse loaded images from local cache."
+    "message": "Image Data Saver settings"
   },
   "optionsSec1Title": {
-    "message": "1. Thumbnail & Size Threshold"
+    "message": "Size limit"
   },
   "optionsMaxSizeTitle": {
-    "message": "Max auto-allowed image size (KB)"
+    "message": "Load automatically up to"
   },
   "optionsMaxSizeHint": {
-    "message": "Images up to this Content-Length load automatically as thumbnails/icons. Set to 0 to block all images. (Recommended: 50 KB)"
+    "message": "Anything bigger waits for a tap. 0 holds back every image. 50 KB keeps most thumbnails and icons."
   },
   "optionsBlockUnknownTitle": {
-    "message": "Block images with unknown size (no Content-Length)"
+    "message": "Hold back images of unknown size"
   },
   "optionsBlockUnknownHint": {
-    "message": "Block images when the server omits file size headers."
+    "message": "Some servers don't say how big an image is before sending it."
+  },
+  "optionsBlockVideosTitle": {
+    "message": "Hold back large videos (mp4, webm)"
+  },
+  "optionsBlockVideosHint": {
+    "message": "Videos over the limit play when you tap them. Audio always plays."
   },
   "optionsAllowPatternsTitle": {
-    "message": "Auto-allow thumbnail URL patterns"
+    "message": "Always load images whose address looks like a thumbnail"
   },
   "optionsAllowPatternsHint": {
-    "message": "Immediately allow URLs matching the patterns below (e.g. /mini/, /thumb/) unless threshold is 0 KB."
+    "message": "Uses the list below, at any size. Ignored when the limit is 0."
   },
   "optionsPatternsListTitle": {
-    "message": "Thumbnail URL patterns (one per line)"
+    "message": "Thumbnail addresses"
   },
   "optionsResetPatterns": {
-    "message": "Reset defaults"
+    "message": "Restore defaults"
   },
   "optionsPatternsListHint": {
-    "message": "Supports plain substrings (case-insensitive) or re:<regex> patterns."
+    "message": "One per line. Text matches anywhere in the address; start a line with re: for a regular expression."
   },
   "optionsSec2Title": {
-    "message": "2. Site Exceptions (Whitelist)"
+    "message": "Sites that always load"
   },
   "optionsSec2Hint": {
-    "message": "Images are never blocked on listed domains (including subdomains)."
+    "message": "Nothing is held back on these sites or their subdomains."
   },
   "optionsHostPlaceholder": {
-    "message": "e.g. maps.google.com or example.com"
+    "message": "news.example.com"
   },
   "optionsAddHost": {
     "message": "Add"
@@ -180,19 +167,19 @@
     "message": "Remove"
   },
   "optionsHostEmpty": {
-    "message": "No whitelisted sites added."
+    "message": "No sites yet. You can also add the current site from the toolbar button."
   },
   "optionsSec3Title": {
-    "message": "3. Local Cache (IndexedDB) & Fallback List"
+    "message": "Kept on this device"
   },
   "optionsCacheMaxItems": {
-    "message": "Max cached images"
+    "message": "Keep up to (files)"
   },
   "optionsCacheMaxMB": {
-    "message": "Max cache size (MB)"
+    "message": "Keep up to (MB)"
   },
   "optionsCacheStats": {
-    "message": "Cache: $COUNT$ items · $SIZE$",
+    "message": "$COUNT$ files, $SIZE$",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -203,10 +190,10 @@
     }
   },
   "optionsClearCache": {
-    "message": "Clear image cache"
+    "message": "Delete kept files"
   },
   "optionsFallbackStats": {
-    "message": "CSP fallback allowed URLs: $COUNT$",
+    "message": "Images that skip the size check: $COUNT$",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -214,27 +201,182 @@
     }
   },
   "optionsClearFallback": {
-    "message": "Reset fallback list"
-  },
-  "optionsSaveBtn": {
-    "message": "Save settings"
+    "message": "Check them again"
   },
   "toastInvalidHost": {
-    "message": "Please enter a valid domain."
+    "message": "Enter a site like example.com."
   },
   "toastHostUpdated": {
-    "message": "Site exception list updated."
+    "message": "Sites updated."
   },
   "toastPatternsReset": {
-    "message": "Default patterns restored. Click 'Save settings' to apply."
+    "message": "Default list restored."
   },
   "toastCacheCleared": {
-    "message": "Image cache cleared."
+    "message": "Kept files deleted."
   },
   "toastFallbackCleared": {
-    "message": "Fallback URL list reset."
+    "message": "List cleared. These images are size-checked again."
   },
   "toastSaved": {
-    "message": "Settings saved."
+    "message": "Saved."
+  },
+  "statusBlockingAllWithVideos": {
+    "message": "Every image and video waits for a tap"
+  },
+  "statusBlockingOverKBWithVideos": {
+    "message": "Images and videos over $KB$ KB wait for a tap",
+    "placeholders": {
+      "kb": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldNone": {
+    "message": "Nothing held back on this page"
+  },
+  "popupHeldWeight": {
+    "message": "$SIZE$ held back",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldWeightAtLeast": {
+    "message": "At least $SIZE$ held back",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldList": {
+    "message": "$LIST$ held back",
+    "placeholders": {
+      "list": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldImages": {
+    "message": "$COUNT$ images",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldImagesOne": {
+    "message": "1 image"
+  },
+  "popupHeldVideos": {
+    "message": "$COUNT$ videos",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupHeldVideosOne": {
+    "message": "1 video"
+  },
+  "popupHeldUnknown": {
+    "message": "$COUNT$ of unknown size",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupCacheMetaOne": {
+    "message": "1 file, $SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$2"
+      }
+    }
+  },
+  "popupCacheEmpty": {
+    "message": "Nothing kept yet"
+  },
+  "confirmClear": {
+    "message": "Press again to delete $SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "optionsHostLabel": {
+    "message": "Add a site"
+  },
+  "optionsDeleteHostAria": {
+    "message": "Remove $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "optionsHostRemoved": {
+    "message": "Removed $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "optionsUndo": {
+    "message": "Undo"
+  },
+  "optionsCacheHint": {
+    "message": "Images and short videos you tap are kept here and load without data next time. The oldest go first when it's full."
+  },
+  "optionsCacheStatsOne": {
+    "message": "1 file, $SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$2"
+      }
+    }
+  },
+  "optionsFallbackHint": {
+    "message": "Their sites refuse kept copies, so they load straight from the site."
+  },
+  "toastSaveFailed": {
+    "message": "Couldn't save. Reload this page and try again."
+  },
+  "toastLoadFailed": {
+    "message": "Couldn't load your settings. Reload this page."
+  },
+  "popupListSeparator": {
+    "message": ", ",
+    "description": "Joins counts such as '5 images' and '2 videos'. Keep any trailing space."
+  },
+  "optionsAdvancedTitle": {
+    "message": "Advanced"
+  },
+  "optionsAutosaveNote": {
+    "message": "Changes are saved as you make them."
+  },
+  "toastPatternsAlreadyDefault": {
+    "message": "The list is already the default."
+  },
+  "popupLoadList": {
+    "message": "Load $LIST$",
+    "placeholders": {
+      "list": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupLoadedList": {
+    "message": "Loaded $LIST$",
+    "placeholders": {
+      "list": {
+        "content": "$1"
+      }
+    }
   }
 }

@@ -1,0 +1,195 @@
+/* Shared tokens and controls for the popup and the settings page.
+   Colors come from the toolbar icon's slate-blue picture frame: lighter and darker
+   steps of it are the neutrals, a deeper one is the single accent (sizes and the main action). */
+:root {
+  color-scheme: light dark;
+
+  --bg: #ffffff;
+  --surface: #f2f5f8;
+  --rule: #dce3e9;
+  --ink: #17232e;
+  --ink-2: #536474;
+  --frame: #4f7193;
+  --accent: #3d6690;
+  --accent-strong: #2f5478;
+  --on-accent: #ffffff;
+  --danger: #b42318;
+  --knob: #ffffff;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius: 8px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Yu Gothic UI", "Meiryo UI",
+    "Malgun Gothic", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK JP", "Noto Sans CJK KR", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12181d;
+    --surface: #1a2229;
+    --rule: #2b3640;
+    --ink: #e7edf1;
+    --ink-2: #9cadbb;
+    --frame: #8fa9c2;
+    --accent: #93b8dc;
+    --accent-strong: #b3cde8;
+    --on-accent: #0e1a26;
+    --danger: #f2877e;
+    --knob: #12181d;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Korean wraps between words, not inside them. */
+html:lang(ko) {
+  word-break: keep-all;
+}
+
+/* Layout rules such as display:flex must not undo the hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+  accent-color: var(--accent);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Sizes are what this add-on is about: always aligned digits. */
+.size {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.btn {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.btn:active:not(:disabled) {
+  border-color: var(--ink-2);
+}
+
+.btn:disabled {
+  color: var(--ink-2);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.btn-primary {
+  min-height: 44px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* A primary action that can't run looks like any other unavailable button. */
+.btn-primary:disabled {
+  border-color: var(--rule);
+  background: transparent;
+}
+
+.btn-primary:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+
+/* A destructive button only turns red while it is asking to be pressed again. */
+.btn.is-confirming {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn-text {
+  min-height: 36px;
+  padding: 6px 8px;
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 13px;
+  /* Off is an outline and on is filled, so the two never depend on telling hues apart. */
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--ink-2);
+  cursor: pointer;
+  transition: background-color 0.15s, box-shadow 0.15s;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink-2);
+  transition: transform 0.15s, background-color 0.15s;
+}
+
+.switch:checked {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.switch:checked::before {
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  background: var(--knob);
+  transform: translateX(18px);
+}
+
+.switch:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition: none !important;
+  }
+}
