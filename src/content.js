@@ -33,8 +33,11 @@
   const BG_PROP = "--ctl-bg";
   const SIZING_AR_PROP = "--ctl-sizing-ar";
   const NETWORK_NO_SOURCE = 3;
+  // A tap this recent on a player counts as asking for the video its load then turns out to be.
+  const TAP_INTENT_MS = 5000;
 
   let pageActive = true;
+  let lastTap = null; // { target, at }
   let pageHost = extractHostname(document.location ? document.location.href : "");
   const createdObjectUrls = new Set();
   const objectUrlByElement = new WeakMap();
@@ -809,8 +812,43 @@
     }
     video.removeAttribute("controls");
     video.removeAttribute(LOADING_ATTR);
+    // A play() the blocked load cut short leaves the element unpaused with nothing to play,
+    // and players keep their loading spinner over the placeholder until they see it pause.
+    if (!video.paused) {
+      try {
+        video.pause();
+      } catch (_) {}
+    }
 
     showPlaceholder(video, { kind: "video", url: targetUrl, sizeBytes, contentType, state: "blocked" });
+  }
+
+  // Custom players lay their own buttons, spinners and controls over the <video>, so taps land
+  // on those. The player is the smallest ancestor holding both, and is about the video's size.
+  function isInPlayerBox(video, node) {
+    if (!node || !node.isConnected) return false;
+    if (video.contains(node)) return true;
+    let box = video.parentElement;
+    while (box && !box.contains(node)) box = box.parentElement;
+    if (!box || box === document.body || box === document.documentElement) return false;
+    const v = video.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    return v.width > 0 && v.height > 0 && b.width * b.height <= v.width * v.height * 2;
+  }
+
+  function blockedVideoUnderTap(target, x, y) {
+    for (const video of document.querySelectorAll(`video[${BLOCKED_ATTR}="true"]`)) {
+      const r = video.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      if (isInPlayerBox(video, target)) return video;
+    }
+    return null;
+  }
+
+  function wasJustTapped(video) {
+    return Boolean(
+      lastTap && Date.now() - lastTap.at < TAP_INTENT_MS && isInPlayerBox(video, lastTap.target)
+    );
   }
 
   function restoreVideoSetup(video) {
@@ -1005,6 +1043,9 @@
           applyBlobToVideo(media, res.blob, candidateUrls, false, false);
         } else {
           markVideoBlocked(media, res.url || candidateUrls[0], res.sizeBytes, res.contentType);
+          // A player with preload="none" only asks for the file when its play button is
+          // tapped: that tap was already the one for this video.
+          if (wasJustTapped(media)) loadBlockedVideo(media);
         }
         return;
       }
@@ -1093,8 +1134,9 @@
     true
   );
 
-  // Custom players often cover the <video> with their own play button. A play() the user
-  // just triggered on a blocked video counts as a tap on the placeholder.
+  // A play() the user just triggered on a blocked video counts as a tap on the placeholder, for
+  // play buttons outside the player's box. Only when the load failed on <source> children: a
+  // failed src makes play() refuse at once, with no play event.
   document.addEventListener(
     "play",
     (e) => {
@@ -1109,12 +1151,15 @@
   );
 
   // Tap/click on a blocked placeholder loads it instead of navigating parent links.
+  // On a blocked video, a tap on the player's own layers over it counts too.
   document.addEventListener(
     "click",
     (e) => {
       const target = e.target;
       if (!target || typeof target.closest !== "function") return;
-      const el = target.closest(`img[${BLOCKED_ATTR}="true"], video[${BLOCKED_ATTR}="true"]`);
+      if (e.isTrusted) lastTap = { target, at: Date.now() };
+      let el = target.closest(`img[${BLOCKED_ATTR}="true"], video[${BLOCKED_ATTR}="true"]`);
+      if (!el && e.isTrusted) el = blockedVideoUnderTap(target, e.clientX, e.clientY);
       if (!el) return;
 
       e.preventDefault();

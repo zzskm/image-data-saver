@@ -1,6 +1,6 @@
 {
   "name": "image-data-saver",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Firefox & Firefox for Android extension that allows thumbnails, blocks large images until tapped, and reuses loaded images via hybrid IndexedDB + fallback caching.",
   "homepage": "https://github.com/zzskm/image-data-saver",
   "private": true,

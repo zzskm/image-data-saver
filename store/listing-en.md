@@ -18,13 +18,10 @@ Works on Firefox for desktop and Android.
 
 Heads-up: video players that stream in small pieces, like most big video sites, aren't held back. Large background images are, so add a site to "Sites that always load" if it needs them.
 
-## Release notes — 1.1.0
+## Release notes — 1.1.1
 
-• Big videos (mp4, webm…) now wait for a tap too.
-• Fresh placeholders that show size and format and keep the page's layout.
-• The popup shows how much the page is holding back and loads it all in one tap.
-• Settings save on their own.
-• Lighter in the background. Your cache carries over.
+• Fixed held-back videos in a site's own player not playing when tapped.
+• Players that only load a video when you press play now start it with one tap.
 
 ## Screenshot captions
 
