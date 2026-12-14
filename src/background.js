@@ -33,6 +33,7 @@
   // Same hue as the popup's accent (theme.css --accent, light).
   const BADGE_COLOR = "#3d6690";
   const BADGE_FLUSH_MS = 150;
+  const BLOCKED_NOTICE_FLUSH_MS = 100;
   // LRU order only needs to be roughly right; rewriting a record on every view is not worth it.
   const TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -47,6 +48,7 @@
   const initialUrlByRequestId = new Map(); // requestId -> URL before the first redirect
   const badgeTextByTab = new Map(); // tabId -> text last sent
   const pendingBadgeTabs = new Set();
+  const pendingBlockedNotices = new Map(); // tabId -> Map<frameId, Set<url>>
   const pendingFetchReferrers = new Map(); // url -> { referrer, count }
   const redirectFetchReferrers = new Map(); // requestId -> referrer
   const inFlightCachedFetches = new Map(); // url -> Promise<FetchResult>
@@ -54,6 +56,7 @@
   let referrerListenerAttached = false;
   let blockingListenersAttached = false;
   let badgeFlushTimer = 0;
+  let blockedNoticeTimer = 0;
   let dbPromise = null;
   let initCompleted = false;
 
@@ -412,6 +415,49 @@
     if (!badgeFlushTimer) badgeFlushTimer = setTimeout(flushBadges, BADGE_FLUSH_MS);
   }
 
+  function flushBlockedNotices() {
+    blockedNoticeTimer = 0;
+    for (const [tabId, frames] of pendingBlockedNotices) {
+      for (const [frameId, urls] of frames) {
+        try {
+          quietly(
+            browser.tabs.sendMessage(
+              tabId,
+              { type: "URLS_BLOCKED", urls: Array.from(urls) },
+              { frameId }
+            )
+          );
+        } catch (_) {}
+      }
+    }
+    pendingBlockedNotices.clear();
+  }
+
+  // Lazy loaders fetch the real image in a detached `new Image()` and copy it into the page
+  // only on load. Its error event never reaches the content script, so the frame is told which
+  // images were blocked and puts the placeholder on the <img> that names the URL.
+  function noticeBlockedImage(details, initialUrl) {
+    if (details.type === "media" || typeof details.tabId !== "number" || details.tabId < 0) {
+      return;
+    }
+    const frameId = typeof details.frameId === "number" && details.frameId >= 0 ? details.frameId : 0;
+    let frames = pendingBlockedNotices.get(details.tabId);
+    if (!frames) {
+      frames = new Map();
+      pendingBlockedNotices.set(details.tabId, frames);
+    }
+    let urls = frames.get(frameId);
+    if (!urls) {
+      urls = new Set();
+      frames.set(frameId, urls);
+    }
+    urls.add(initialUrl || details.url);
+    urls.add(details.url);
+    if (!blockedNoticeTimer) {
+      blockedNoticeTimer = setTimeout(flushBlockedNotices, BLOCKED_NOTICE_FLUSH_MS);
+    }
+  }
+
   if (browser.browserAction && browser.browserAction.setBadgeBackgroundColor) {
     try {
       quietly(browser.browserAction.setBadgeBackgroundColor({ color: BADGE_COLOR }));
@@ -483,6 +529,7 @@
   function resetTabForNavigation(tabId) {
     blockedByTab.delete(tabId);
     tabAllowedUrls.delete(tabId);
+    pendingBlockedNotices.delete(tabId);
     badgeTextByTab.delete(tabId);
     updateTabBadge(tabId);
   }
@@ -511,6 +558,7 @@
     tabHostMap.delete(tabId);
     badgeTextByTab.delete(tabId);
     pendingBadgeTabs.delete(tabId);
+    pendingBlockedNotices.delete(tabId);
   });
 
   // Track top-level navigation early (before image requests start).
@@ -620,6 +668,7 @@
         },
         initialUrl
       );
+      noticeBlockedImage(details, initialUrl);
       return { cancel: true };
     }
 
@@ -658,6 +707,7 @@
         },
         initialUrl
       );
+      noticeBlockedImage(details, initialUrl);
       return { cancel: true };
     }
 

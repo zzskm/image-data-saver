@@ -8,7 +8,7 @@
     isHostWhitelisted,
     formatBytes
   } = globalThis.CTLSettings;
-  const { parseSrcsetUrls } = globalThis.CTLFilter;
+  const { parseSrcsetUrls, lazySourceUrls } = globalThis.CTLFilter;
   const { t } = globalThis.CTLI18n;
   const PH = globalThis.CTLPlaceholder;
 
@@ -718,6 +718,55 @@
     }
   }
 
+  // Lazy loaders such as jQuery Lazy Load show a loading image, keep the real URL in
+  // data-original, and fetch it in a detached `new Image()` that is copied in only on load.
+  // When that fetch is blocked nothing ever reaches this <img>, so the background reports the
+  // blocked URLs and the <img> naming one in a lazy attribute gets the placeholder.
+  function onUrlsBlocked(urls) {
+    if (!pageActive || !Array.isArray(urls) || urls.length === 0) return;
+    const blocked = new Set(urls);
+    for (const img of Array.from(document.images)) {
+      if (img.getAttribute(BLOCKED_ATTR) === "true" || img.getAttribute(LOADING_ATTR) === "true") {
+        continue;
+      }
+      if (inFlightChecks.has(img)) continue;
+      const lazyUrl = lazySourceUrls(img.attributes, document.baseURI).find((u) => blocked.has(u));
+      if (!lazyUrl) continue;
+      // The page put the URL in src/srcset itself: its own error event covers it.
+      if (extractCandidateUrls(img).some((u) => blocked.has(u))) continue;
+      adoptLazyImage(img, lazyUrl);
+    }
+  }
+
+  async function adoptLazyImage(img, lazyUrl) {
+    inFlightChecks.add(img);
+    try {
+      const res = await browser.runtime.sendMessage({
+        type: "CHECK_BLOCKED",
+        url: lazyUrl,
+        candidateUrls: [lazyUrl]
+      });
+      if (!res || !res.blocked) return;
+      if (img.getAttribute(BLOCKED_ATTR) === "true" || img.getAttribute(LOADING_ATTR) === "true") {
+        return;
+      }
+      if (extractCandidateUrls(img).includes(lazyUrl)) return;
+
+      const target = res.url || lazyUrl;
+      if (res.reason === "cached" && res.blob) {
+        applyBlobWithFallback(img, res.blob, [target]);
+      } else {
+        markImageBlocked(img, target, res.sizeBytes, res.contentType);
+      }
+      // The src saved so far is the page's loading image; a fallback load needs the real one.
+      img.setAttribute(ORIG_SRC_ATTR, target);
+    } catch (_) {
+      // Ignore messaging failures during page teardown.
+    } finally {
+      inFlightChecks.delete(img);
+    }
+  }
+
   // The page assigned a new URL to an image we were showing a placeholder for.
   function reinspectBlockedElement(el, target) {
     el.removeAttribute(BLOCKED_ATTR);
@@ -1259,6 +1308,11 @@
   // Handle commands from Popup ("Load all images on this page").
   browser.runtime.onMessage.addListener((message) => {
     if (!message || typeof message.type !== "string") return undefined;
+
+    if (message.type === "URLS_BLOCKED") {
+      onUrlsBlocked(message.urls);
+      return undefined;
+    }
 
     if (message.type === "LOAD_ALL_IMAGES") {
       // Subframes also load their blocked images, without racing the top-frame response.

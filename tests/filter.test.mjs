@@ -247,6 +247,50 @@ test("parseSrcsetUrls handles standard descriptors and commas inside CDN URLs", 
   ]);
 });
 
+test("lazySourceUrls finds the real URL behind a jQuery Lazy Load loading image (dcinside)", () => {
+  // m.dcinside.com post image: loading GIF in src, real image in data-original.
+  const real =
+    "https://dcimg7.dcinside.co.kr/viewimage.php?id=20b2c528efd32aa965a8dfbe06d42a&no=24b0d769e1d32ca7";
+  const attributes = [
+    { name: "src", value: "https://nstatic.dcinside.com/dc/m/img/gallview_loading_ori.gif" },
+    { name: "class", value: " lazy" },
+    { name: "data-original", value: real },
+    { name: "alt", value: "7decd174b38661f623bad7e7459c73694ae159d198c12e3410e635cc403f19c07b15e8b948fd" },
+    { name: "data-nummark", value: "1" },
+    { name: "zoom-number", value: "0" },
+    { name: "data-fileno", value: "1472" },
+    { name: "data-phash", value: "8018ff68fec1ff80" }
+  ];
+  const page = "https://m.dcinside.com/board/mounjarokwikpen/4101?page=2";
+  assert.deepEqual(CTLFilter.lazySourceUrls(attributes, page), [real]);
+});
+
+test("lazySourceUrls reads common lazy attributes and skips src, zoom and own attributes", () => {
+  const base = "https://example.com/post/1";
+  const urls = CTLFilter.lazySourceUrls(
+    [
+      { name: "src", value: "/blank.gif" },
+      { name: "srcset", value: "/live.jpg 1x" },
+      { name: "data-src", value: "/a.jpg" },
+      { name: "data-lazy-src", value: "//cdn.example.com/b.jpg" },
+      { name: "data-srcset", value: "/c-400.jpg 400w, /c-800.jpg 800w" },
+      { name: "data-zoom-image", value: "/zoom.jpg" },
+      { name: "data-large", value: "/large.jpg" },
+      { name: "data-ctl-orig-src", value: "/ours.jpg" },
+      { name: "data-lazy", value: "data:image/gif;base64,R0lGOD" },
+      { name: "data-original", value: "" }
+    ],
+    base
+  );
+  assert.deepEqual(urls, [
+    "https://example.com/a.jpg",
+    "https://cdn.example.com/b.jpg",
+    "https://example.com/c-400.jpg",
+    "https://example.com/c-800.jpg"
+  ]);
+  assert.deepEqual(CTLFilter.lazySourceUrls(null, base), []);
+});
+
 test("formatBytes formats B, KB, and MB cleanly", () => {
   assert.equal(CTLSettings.formatBytes(0), "");
   assert.equal(CTLSettings.formatBytes(512), "512 B");

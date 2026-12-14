@@ -293,6 +293,40 @@
     return results;
   }
 
+  // Where lazy loaders keep the real URL until they load it: data-original (jQuery Lazy Load),
+  // data-src (jQuery Lazy, bLazy), data-srcset, and any *lazy* name (data-lazy-src, ...).
+  // Zoom and lightbox attributes (data-zoom-image, data-large, ...) are left out on purpose:
+  // their element already shows a real image that a placeholder must not replace.
+  const LAZY_ATTR_RE = /^data-(?:original|src|srcset)$|lazy/;
+
+  /**
+   * URLs an <img> holds in lazy-loader attributes, resolved against baseURI. `attributes` is
+   * the element's NamedNodeMap, or any list of { name, value }.
+   */
+  function lazySourceUrls(attributes, baseURI) {
+    const urls = [];
+    if (!attributes) return urls;
+    for (let i = 0; i < attributes.length; i++) {
+      const attr = attributes[i];
+      const name = String((attr && attr.name) || "").toLowerCase();
+      if (!LAZY_ATTR_RE.test(name) || name.startsWith("data-ctl-")) continue;
+      const value = String(attr.value || "").trim();
+      if (!value) continue;
+      if (name.endsWith("srcset")) {
+        urls.push(...parseSrcsetUrls(value, baseURI));
+        continue;
+      }
+      if (/\s/.test(value)) continue;
+      try {
+        const resolved = new URL(value, baseURI);
+        if (resolved.protocol === "http:" || resolved.protocol === "https:") {
+          urls.push(resolved.href);
+        }
+      } catch (_) {}
+    }
+    return urls;
+  }
+
   const api = {
     matchesThumbnailPattern,
     parseContentLength,
@@ -302,7 +336,8 @@
     resolvePageHost,
     decideOnBeforeRequest,
     decideOnHeadersReceived,
-    parseSrcsetUrls
+    parseSrcsetUrls,
+    lazySourceUrls
   };
 
   root.CTLFilter = api;
