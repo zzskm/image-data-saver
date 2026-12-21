@@ -8,4 +8,4 @@ Permissions:
 
 No data leaves the device (data_collection_permissions: none). Images viewed in private windows are never written to storage.
 
-To test: open any page with large photos. Images over 50 KB become "Tap to load" placeholders; tap one to load it, or use "Load …" in the toolbar popup.
+To test: open any page with large photos. Images over 50 KB become "Tap to load" placeholders; tap one to load it, or use "Load …" / "View all images" in the toolbar popup. "View all images" opens `viewer/viewer.html` using an in-memory session from the background script; images are fetched only when viewed or requested, and private windows are never written to storage.

@@ -378,5 +378,79 @@
         "content": "$1"
       }
     }
+  },
+  "popupViewAll": {
+    "message": "すべて表示"
+  },
+  "viewerEmptyShort": {
+    "message": "このページに画像が見つかりませんでした"
+  },
+  "viewerPageTitle": {
+    "message": "すべて表示 — Image Data Saver"
+  },
+  "viewerHeading": {
+    "message": "すべて表示"
+  },
+  "viewerLayoutAria": {
+    "message": "表示形式"
+  },
+  "viewerModeFeed": {
+    "message": "縦表示"
+  },
+  "viewerModeGrid": {
+    "message": "グリッド"
+  },
+  "viewerCount": {
+    "message": "$COUNT$件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerCountFiltered": {
+    "message": "$SHOWN$件表示・全$TOTAL$件",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "viewerHideSmall": {
+    "message": "小さい画像を隠す ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerLoadRemaining": {
+    "message": "残りを読み込む ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerSave": {
+    "message": "元画像を保存"
+  },
+  "viewerOpenOriginal": {
+    "message": "元画像を開く"
+  },
+  "viewerClose": {
+    "message": "閉じる"
+  },
+  "viewerPrev": {
+    "message": "前へ"
+  },
+  "viewerNext": {
+    "message": "次へ"
+  },
+  "viewerSessionMissing": {
+    "message": "表示セッションが期限切れです。元のタブからもう一度開いてください。"
   }
 }

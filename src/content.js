@@ -41,6 +41,7 @@
   let pageHost = extractHostname(document.location ? document.location.href : "");
   const createdObjectUrls = new Set();
   const objectUrlByElement = new WeakMap();
+  const loadedMetaByElement = new WeakMap(); // element -> { url, contentType, sizeBytes, filename }
   const inFlightChecks = new WeakSet();
   const placeholders = new WeakMap(); // element -> placeholder state
   let resizeObserver = null;
@@ -144,6 +145,7 @@
 
   function revokeObjectUrlFor(el) {
     if (!el) return;
+    loadedMetaByElement.delete(el);
     const prev = objectUrlByElement.get(el);
     if (!prev) return;
     objectUrlByElement.delete(el);
@@ -153,11 +155,29 @@
     } catch (_) {}
   }
 
-  function createObjectUrlFor(el, blob) {
+  function ensureBlobType(blob, contentType) {
+    if (!blob || !contentType || blob.type === contentType) return blob;
+    try {
+      return blob.slice(0, blob.size, contentType);
+    } catch (_) {
+      return blob;
+    }
+  }
+
+  function createObjectUrlFor(el, blob, meta) {
     revokeObjectUrlFor(el);
-    const objectUrl = URL.createObjectURL(blob);
+    const typedBlob = ensureBlobType(blob, meta && meta.contentType);
+    const objectUrl = URL.createObjectURL(typedBlob);
     createdObjectUrls.add(objectUrl);
     objectUrlByElement.set(el, objectUrl);
+    if (meta && meta.url) {
+      loadedMetaByElement.set(el, {
+        url: meta.url,
+        contentType: meta.contentType || typedBlob.type || "",
+        sizeBytes: typeof meta.sizeBytes === "number" ? meta.sizeBytes : typedBlob.size || null,
+        filename: meta.filename || ""
+      });
+    }
     return objectUrl;
   }
 
@@ -607,11 +627,11 @@
     }
   }
 
-  function applyBlobWithFallback(img, blob, candidateUrls) {
+  function applyBlobWithFallback(img, blob, candidateUrls, meta) {
     saveOriginalAttributes(img);
     disablePictureSources(img);
 
-    const objectUrl = createObjectUrlFor(img, blob);
+    const objectUrl = createObjectUrlFor(img, blob, meta);
     const isCurrent = () => img.getAttribute("src") === objectUrl;
 
     const onLoad = () => {
@@ -662,7 +682,12 @@
       });
 
       if (res && res.ok && res.blob) {
-        applyBlobWithFallback(img, res.blob, candidateUrls);
+        applyBlobWithFallback(img, res.blob, candidateUrls, {
+          url: targetUrl,
+          contentType: res.contentType,
+          sizeBytes: res.size,
+          filename: res.filename
+        });
         return;
       }
 
@@ -700,7 +725,12 @@
 
       if (res && res.blocked) {
         if (res.reason === "cached" && res.blob) {
-          applyBlobWithFallback(img, res.blob, candidateUrls);
+          applyBlobWithFallback(img, res.blob, candidateUrls, {
+            url: res.url || candidateUrls[0],
+            contentType: res.contentType,
+            sizeBytes: res.sizeBytes,
+            filename: res.filename
+          });
         } else {
           markImageBlocked(img, res.url || candidateUrls[0], res.sizeBytes, res.contentType);
         }
@@ -754,7 +784,12 @@
 
       const target = res.url || lazyUrl;
       if (res.reason === "cached" && res.blob) {
-        applyBlobWithFallback(img, res.blob, [target]);
+        applyBlobWithFallback(img, res.blob, [target], {
+          url: target,
+          contentType: res.contentType,
+          sizeBytes: res.sizeBytes,
+          filename: res.filename
+        });
       } else {
         markImageBlocked(img, target, res.sizeBytes, res.contentType);
       }
@@ -976,9 +1011,9 @@
     if (autoplay) playQuietly(video);
   }
 
-  function applyBlobToVideo(video, blob, candidateUrls, userInitiated, autoplay) {
+  function applyBlobToVideo(video, blob, candidateUrls, userInitiated, autoplay, meta) {
     saveOriginalAttributes(video);
-    const objectUrl = createObjectUrlFor(video, blob);
+    const objectUrl = createObjectUrlFor(video, blob, meta);
     const isCurrent = () => video.getAttribute("src") === objectUrl;
 
     const onReady = () => {
@@ -1040,7 +1075,12 @@
       });
 
       if (res && res.ok && res.blob) {
-        applyBlobToVideo(video, res.blob, candidateUrls, true, autoplay);
+        applyBlobToVideo(video, res.blob, candidateUrls, true, autoplay, {
+          url: targetUrl,
+          contentType: res.contentType,
+          sizeBytes: res.size,
+          filename: res.filename
+        });
         return;
       }
 
@@ -1089,7 +1129,12 @@
         if (media.tagName === "AUDIO") {
           await releaseBlockedAudio(media, candidateUrls);
         } else if (res.reason === "cached" && res.blob) {
-          applyBlobToVideo(media, res.blob, candidateUrls, false, false);
+          applyBlobToVideo(media, res.blob, candidateUrls, false, false, {
+            url: res.url || candidateUrls[0],
+            contentType: res.contentType,
+            sizeBytes: res.sizeBytes,
+            filename: res.filename
+          });
         } else {
           markVideoBlocked(media, res.url || candidateUrls[0], res.sizeBytes, res.contentType);
           // A player with preload="none" only asks for the file when its play button is
@@ -1159,7 +1204,13 @@
     (e) => {
       const img = e.target;
       if (!img || img.tagName !== "IMG") return;
-      if (!placeholders.has(img)) return;
+      if (!placeholders.has(img)) {
+        const ourBlob = objectUrlByElement.get(img);
+        if (ourBlob && img.getAttribute("src") !== ourBlob && img.currentSrc !== ourBlob) {
+          revokeObjectUrlFor(img);
+        }
+        return;
+      }
       if (PH.isPlaceholderUrl(img.currentSrc || img.getAttribute("src"))) {
         e.stopImmediatePropagation();
         return;
@@ -1305,13 +1356,193 @@
     return { images: imgs.length, videos: videos.length, urls };
   }
 
-  // Handle commands from Popup ("Load all images on this page").
+  function pickLargestSrcsetUrl(srcset) {
+    if (!srcset || typeof srcset !== "string") return "";
+    let bestUrl = "";
+    let bestScore = -1;
+    let pos = 0;
+    const len = srcset.length;
+
+    while (pos < len) {
+      while (pos < len && (srcset[pos] === "," || /\s/.test(srcset[pos]))) pos++;
+      if (pos >= len) break;
+
+      const start = pos;
+      while (pos < len && !/\s/.test(srcset[pos])) pos++;
+      let rawUrl = srcset.slice(start, pos);
+      let desc = "";
+
+      if (rawUrl.endsWith(",")) {
+        rawUrl = rawUrl.replace(/,+$/, "");
+      } else {
+        const descStart = pos;
+        while (pos < len && srcset[pos] !== ",") pos++;
+        desc = srcset.slice(descStart, pos).trim();
+        if (pos < len && srcset[pos] === ",") pos++;
+      }
+
+      const resolved = resolveHttpUrl(rawUrl);
+      if (!resolved) continue;
+
+      let score = 0;
+      const wMatch = /^(\d+(?:\.\d+)?)w$/i.exec(desc);
+      const xMatch = /^(\d+(?:\.\d+)?)x$/i.exec(desc);
+      if (wMatch) score = parseFloat(wMatch[1]);
+      else if (xMatch) score = parseFloat(xMatch[1]) * 1000;
+      else score = 1;
+
+      if (score >= bestScore) {
+        bestScore = score;
+        bestUrl = resolved;
+      }
+    }
+    return bestUrl;
+  }
+
+  function bestPictureSourceUrl(img, isBlocked) {
+    const parent = img.parentElement;
+    if (!parent || parent.tagName !== "PICTURE") return "";
+    const sources = parent.querySelectorAll("source");
+    for (const source of sources) {
+      const sSrcset =
+        source.getAttribute("srcset") ||
+        (isBlocked ? source.getAttribute(ORIG_SOURCE_SRCSET_ATTR) : "");
+      const picked = pickLargestSrcsetUrl(sSrcset);
+      if (picked) return picked;
+    }
+    return "";
+  }
+
+  function readOriginalAlt(img) {
+    if (img.hasAttribute(ORIG_ALT_ATTR)) {
+      const v = img.getAttribute(ORIG_ALT_ATTR);
+      return v === NONE ? "" : v || "";
+    }
+    return img.getAttribute("alt") || "";
+  }
+
+  function readLazySrcsetUrl(img) {
+    for (let i = 0; i < img.attributes.length; i++) {
+      const attr = img.attributes[i];
+      const name = String((attr && attr.name) || "").toLowerCase();
+      if (!name.startsWith("data-") || name.startsWith("data-ctl-")) continue;
+      if ((name === "data-srcset" || name.includes("lazy")) && name.endsWith("srcset")) {
+        const best = pickLargestSrcsetUrl(attr.value);
+        if (best) return best;
+      }
+    }
+    return "";
+  }
+
+  function collectImagesInDocument() {
+    const items = [];
+    const byUrl = new Map();
+
+    document.querySelectorAll("img").forEach((img) => {
+      const isBlocked = img.getAttribute(BLOCKED_ATTR) === "true";
+      const ph = placeholders.get(img) || null;
+      const loadedMeta = loadedMetaByElement.get(img) || null;
+      const rawSrc = img.getAttribute("src") || "";
+      const liveSrc = img.currentSrc || rawSrc;
+      const lazyUrls = lazySourceUrls(img.attributes, document.baseURI);
+      const lazyBest = readLazySrcsetUrl(img) || lazyUrls[0] || "";
+      const isPlaceholderLive = PH.isPlaceholderUrl(rawSrc) || PH.isPlaceholderUrl(liveSrc);
+
+      let url = "";
+      let isLazy = false;
+
+      if (isBlocked) {
+        url =
+          resolveHttpUrl(img.dataset && img.dataset.ctlUrl) ||
+          resolveHttpUrl(img.getAttribute(ORIG_SRC_ATTR)) ||
+          pickLargestSrcsetUrl(img.getAttribute(ORIG_SRCSET_ATTR)) ||
+          bestPictureSourceUrl(img, true) ||
+          lazyBest ||
+          extractCandidateUrls(img)[0] ||
+          "";
+      } else if (loadedMeta && loadedMeta.url) {
+        url = loadedMeta.url;
+      } else if (lazyBest) {
+        url = lazyBest;
+        const liveResolved = !isPlaceholderLive ? resolveHttpUrl(liveSrc) : "";
+        isLazy = liveResolved !== lazyBest;
+      } else {
+        const srcsetBest = pickLargestSrcsetUrl(img.getAttribute("srcset"));
+        const pictureBest = bestPictureSourceUrl(img, false);
+        url =
+          pictureBest ||
+          srcsetBest ||
+          (!isPlaceholderLive ? resolveHttpUrl(liveSrc) : "") ||
+          (!isPlaceholderLive ? resolveHttpUrl(rawSrc) : "") ||
+          "";
+      }
+
+      if (!url) return;
+
+      const declared = readDeclaredSize(img);
+      const hasRealNatural = !isBlocked && !isPlaceholderLive && img.complete && img.naturalWidth > 0;
+      const width = hasRealNatural ? img.naturalWidth : declared.width;
+      const height = hasRealNatural ? img.naturalHeight : declared.height;
+      const isSmall = Boolean(
+        !isBlocked && !isLazy && !loadedMeta && width && height && width <= 64 && height <= 64
+      );
+      const sizeBytes =
+        (loadedMeta && typeof loadedMeta.sizeBytes === "number" ? loadedMeta.sizeBytes : null) ??
+        (ph && typeof ph.sizeBytes === "number" ? ph.sizeBytes : null) ??
+        (img.dataset && img.dataset.ctlSize ? Number(img.dataset.ctlSize) || null : null);
+      const contentType =
+        (loadedMeta && loadedMeta.contentType) || (ph && ph.contentType) || "";
+      const filename = (loadedMeta && loadedMeta.filename) || "";
+      const alt = readOriginalAlt(img);
+
+      const existing = byUrl.get(url);
+      if (existing) {
+        if (existing.sizeBytes === null && sizeBytes !== null) existing.sizeBytes = sizeBytes;
+        if (!existing.contentType && contentType) existing.contentType = contentType;
+        if (!existing.filename && filename) existing.filename = filename;
+        if (!existing.alt && alt) existing.alt = alt;
+        if (!existing.width && width) existing.width = width;
+        if (!existing.height && height) existing.height = height;
+        if (isBlocked) existing.isBlocked = true;
+        if (!isSmall) existing.isSmall = false;
+        return;
+      }
+
+      const item = {
+        url,
+        alt,
+        width: width || null,
+        height: height || null,
+        sizeBytes,
+        contentType,
+        filename,
+        isBlocked,
+        isLazy,
+        isSmall
+      };
+      byUrl.set(url, item);
+      items.push(item);
+    });
+
+    return {
+      url: document.location ? document.location.href : "",
+      title: document.title || "",
+      items
+    };
+  }
+
+  // Handle commands from Popup ("Load all images on this page", "View all images").
   browser.runtime.onMessage.addListener((message) => {
     if (!message || typeof message.type !== "string") return undefined;
 
     if (message.type === "URLS_BLOCKED") {
       onUrlsBlocked(message.urls);
       return undefined;
+    }
+
+    if (message.type === "COLLECT_IMAGES") {
+      if (window !== window.top) return undefined;
+      return Promise.resolve(collectImagesInDocument());
     }
 
     if (message.type === "LOAD_ALL_IMAGES") {

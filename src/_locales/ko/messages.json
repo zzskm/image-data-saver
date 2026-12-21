@@ -378,5 +378,79 @@
         "content": "$1"
       }
     }
+  },
+  "popupViewAll": {
+    "message": "전체 보기"
+  },
+  "viewerEmptyShort": {
+    "message": "이 페이지에서 이미지를 찾지 못했습니다"
+  },
+  "viewerPageTitle": {
+    "message": "전체 보기 — Image Data Saver"
+  },
+  "viewerHeading": {
+    "message": "전체 보기"
+  },
+  "viewerLayoutAria": {
+    "message": "보기 방식"
+  },
+  "viewerModeFeed": {
+    "message": "세로 보기"
+  },
+  "viewerModeGrid": {
+    "message": "바둑판"
+  },
+  "viewerCount": {
+    "message": "$COUNT$개",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerCountFiltered": {
+    "message": "$SHOWN$개 표시 · 전체 $TOTAL$개",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "viewerHideSmall": {
+    "message": "작은 이미지 숨기기 ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerLoadRemaining": {
+    "message": "남은 이미지 불러오기 ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerSave": {
+    "message": "원본 저장"
+  },
+  "viewerOpenOriginal": {
+    "message": "원본 열기"
+  },
+  "viewerClose": {
+    "message": "닫기"
+  },
+  "viewerPrev": {
+    "message": "이전"
+  },
+  "viewerNext": {
+    "message": "다음"
+  },
+  "viewerSessionMissing": {
+    "message": "보기 세션이 만료되었습니다. 원래 탭에서 전체 보기를 다시 열어 주세요."
   }
 }

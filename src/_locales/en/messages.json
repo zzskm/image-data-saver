@@ -378,5 +378,79 @@
         "content": "$1"
       }
     }
+  },
+  "popupViewAll": {
+    "message": "View all images"
+  },
+  "viewerEmptyShort": {
+    "message": "No images found on this page"
+  },
+  "viewerPageTitle": {
+    "message": "All images — Image Data Saver"
+  },
+  "viewerHeading": {
+    "message": "All images"
+  },
+  "viewerLayoutAria": {
+    "message": "Layout"
+  },
+  "viewerModeFeed": {
+    "message": "Scroll"
+  },
+  "viewerModeGrid": {
+    "message": "Grid"
+  },
+  "viewerCount": {
+    "message": "$COUNT$ images",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerCountFiltered": {
+    "message": "$SHOWN$ of $TOTAL$ images",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "viewerHideSmall": {
+    "message": "Hide small ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerLoadRemaining": {
+    "message": "Load remaining ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "viewerSave": {
+    "message": "Save"
+  },
+  "viewerOpenOriginal": {
+    "message": "Open original"
+  },
+  "viewerClose": {
+    "message": "Close"
+  },
+  "viewerPrev": {
+    "message": "Previous"
+  },
+  "viewerNext": {
+    "message": "Next"
+  },
+  "viewerSessionMissing": {
+    "message": "This view has expired. Open View all images again from the original tab."
   }
 }

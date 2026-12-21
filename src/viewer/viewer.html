@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" data-i18n-doc-title="viewerPageTitle">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>View all images — Image Data Saver</title>
+  <link rel="stylesheet" href="../theme.css">
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-inner">
+      <div class="toolbar-head">
+        <div class="title-group">
+          <h1 id="viewerTitle" data-i18n="viewerHeading">All images</h1>
+          <p class="subtitle">
+            <a id="sourceLink" class="source-link" target="_blank" rel="noopener noreferrer" hidden></a>
+            <span id="summaryText" class="summary size"></span>
+          </p>
+        </div>
+        <div class="layout-toggle" role="group" data-i18n-aria-label="viewerLayoutAria" aria-label="Layout">
+          <button type="button" class="seg-btn" id="modeFeedBtn" aria-pressed="true" data-i18n="viewerModeFeed">Scroll</button>
+          <button type="button" class="seg-btn" id="modeGridBtn" aria-pressed="false" data-i18n="viewerModeGrid">Grid</button>
+        </div>
+      </div>
+
+      <div class="toolbar-controls" id="controlsBar">
+        <button type="button" class="btn btn-chip" id="hideSmallBtn" aria-pressed="true" hidden></button>
+        <button type="button" class="btn btn-primary btn-compact" id="loadAllBtn" hidden></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="content">
+    <p class="state-banner" id="stateBanner" role="status" hidden></p>
+    <ol class="gallery is-feed" id="gallery"></ol>
+  </main>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" hidden>
+    <div class="lb-top">
+      <span class="lb-counter size" id="lbCounter"></span>
+      <span class="lb-meta size" id="lbMeta"></span>
+      <button type="button" class="lb-icon-btn" id="lbCloseBtn" data-i18n-aria-label="viewerClose" aria-label="Close">×</button>
+    </div>
+    <div class="lb-stage" id="lbStage">
+      <img id="lbImage" alt="">
+      <p class="lb-status" id="lbStatus" hidden></p>
+    </div>
+    <div class="lb-bottom">
+      <button type="button" class="btn lb-nav" id="lbPrevBtn" data-i18n-aria-label="viewerPrev" aria-label="Previous">‹</button>
+      <div class="lb-actions">
+        <a class="btn lb-btn" id="lbOpenOrigLink" target="_blank" rel="noopener noreferrer" data-i18n="viewerOpenOriginal">Original</a>
+        <button type="button" class="btn btn-primary lb-btn" id="lbSaveBtn" disabled data-i18n="viewerSave">Save</button>
+      </div>
+      <button type="button" class="btn lb-nav" id="lbNextBtn" data-i18n-aria-label="viewerNext" aria-label="Next">›</button>
+    </div>
+  </div>
+
+  <script src="../lib/settings.js"></script>
+  <script src="../lib/placeholder.js"></script>
+  <script src="../lib/i18n.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>

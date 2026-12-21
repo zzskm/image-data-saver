@@ -18,9 +18,10 @@ Works on Firefox for desktop and Android.
 
 Heads-up: video players that stream in small pieces, like most big video sites, aren't held back. Large background images are, so add a site to "Sites that always load" if it needs them.
 
-## Release notes — 1.1.2
+## Release notes — 1.2.0
 
-• Fixed big images getting stuck on a loading animation on sites that load photos as you scroll. They now wait for a tap like any other big image.
+• Added "View all images" in the toolbar popup to browse every image on the page in a scroll or grid view, with a fullscreen viewer and direct save button.
+• Fixed saved images turning into .bin files when servers send generic or non-standard image types. The real format and filename are now preserved.
 
 ## Screenshot captions
 
