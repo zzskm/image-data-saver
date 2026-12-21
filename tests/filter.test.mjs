@@ -493,6 +493,26 @@ test("placeholder SVG drops text that does not fit small boxes", () => {
   assert.match(full, /Tap to load image/);
 });
 
+test("placeholder SVG repeats labels vertically on tall images so tap hint stays visible", () => {
+  const text = { size: "1.8 MB · JPG", short: "1.8 MB", action: "Tap to load image" };
+
+  // Normal height (< 560px) renders a single centered block.
+  const normal = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 360, boxHeight: 480, text });
+  assert.equal((normal.match(/Tap to load image/g) || []).length, 1);
+
+  // Tall image (900px) renders 2 evenly spaced blocks.
+  const tall900 = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 360, boxHeight: 900, text });
+  assert.equal((tall900.match(/Tap to load image/g) || []).length, 2);
+
+  // Very tall image (2000px) renders 4 blocks.
+  const tall2000 = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 360, boxHeight: 2000, text });
+  assert.equal((tall2000.match(/Tap to load image/g) || []).length, 4);
+
+  // Extremely tall image caps repeats at 20.
+  const huge = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 360, boxHeight: 20000, text });
+  assert.equal((huge.match(/Tap to load image/g) || []).length, 20);
+});
+
 test("describeFormat and background color helpers", () => {
   assert.equal(CTLPlaceholder.describeFormat("image/jpeg", "https://x/a"), "JPG");
   assert.equal(CTLPlaceholder.describeFormat("", "https://x/clip.webm?x=1"), "WEBM");

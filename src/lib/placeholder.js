@@ -250,7 +250,25 @@
     return 0;
   }
 
-  // Icon with up to two text lines, centered. Returns "" when even the icon does not fit.
+  // Tall placeholders repeat their label block every ~450px so the tap hint stays visible
+  // anywhere the user scrolls inside a long image (webtoons, screenshots, infographics).
+  const TALL_REPEAT_MIN_HEIGHT = 560;
+  const TALL_BAND_HEIGHT = 450;
+  const TALL_MAX_REPEATS = 20;
+
+  function repeatCenters(h) {
+    if (h < TALL_REPEAT_MIN_HEIGHT) return [h / 2];
+    const count = Math.min(TALL_MAX_REPEATS, Math.max(2, Math.round(h / TALL_BAND_HEIGHT)));
+    const band = h / count;
+    const centers = [];
+    for (let i = 0; i < count; i++) {
+      centers.push(band * (i + 0.5));
+    }
+    return centers;
+  }
+
+  // Icon with up to two text lines, centered (or repeated vertically on tall boxes).
+  // Returns "" when even the icon does not fit.
   function layoutFull(ctx) {
     const { w, h, cx, kind, state, pal, line1, line2 } = ctx;
     const iconSize = state === "blocked" && kind === "video" ? 44 : 30;
@@ -275,17 +293,20 @@
 
     const totalOf = () => rows.reduce((sum, row) => sum + row.gap + row.height, 0);
     while (rows.length > 1 && totalOf() > h - 16) rows.pop();
-    if (totalOf() > h - 12) return "";
+    const blockHeight = totalOf();
+    if (blockHeight > h - 12) return "";
 
-    let y = (h - totalOf()) / 2;
     let out = "";
-    for (const row of rows) {
-      y += row.gap;
-      const mid = y + row.height / 2;
-      out += row.icon
-        ? drawIcon(kind, state, cx, mid, iconSize, pal)
-        : drawText(row.text, row.size, row.weight, row.color, cx, mid);
-      y += row.height;
+    for (const cy of repeatCenters(h)) {
+      let y = cy - blockHeight / 2;
+      for (const row of rows) {
+        y += row.gap;
+        const mid = y + row.height / 2;
+        out += row.icon
+          ? drawIcon(kind, state, cx, mid, iconSize, pal)
+          : drawText(row.text, row.size, row.weight, row.color, cx, mid);
+        y += row.height;
+      }
     }
     return out;
   }
@@ -302,12 +323,19 @@
       text &&
       estimateTextWidth(text, textSize) <= w - 8 &&
       h >= iconSize + 4 + lineHeight + 6;
-    if (!fits) return drawIcon(kind, state, cx, h / 2, iconSize, pal);
-    const top = (h - (iconSize + 4 + lineHeight)) / 2;
-    return (
-      drawIcon(kind, state, cx, top + iconSize / 2, iconSize, pal) +
-      drawText(text, textSize, 600, pal.text, cx, top + iconSize + 4 + lineHeight / 2)
-    );
+    const centers = repeatCenters(h);
+    let out = "";
+    for (const cy of centers) {
+      if (!fits) {
+        out += drawIcon(kind, state, cx, cy, iconSize, pal);
+      } else {
+        const top = cy - (iconSize + 4 + lineHeight) / 2;
+        out +=
+          drawIcon(kind, state, cx, top + iconSize / 2, iconSize, pal) +
+          drawText(text, textSize, 600, pal.text, cx, top + iconSize + 4 + lineHeight / 2);
+      }
+    }
+    return out;
   }
 
   /**
