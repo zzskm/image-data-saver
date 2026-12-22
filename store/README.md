@@ -1,6 +1,6 @@
 # 스토어 자료 (AMO)
 
-- `screenshots/`: 1280×800 스크린샷 4장. 업로드 순서는 파일 이름 순서입니다.
+- `screenshots/`: 1600×1000 스크린샷 5장. 업로드 순서는 파일 이름 순서입니다.
 - `listing-en.md`, `listing-ko.md`, `listing-ja.md`: 요약, 설명, 릴리스 노트, 스크린샷 설명.
 - `reviewer-notes.md`: 심사자 메모(영어).
 

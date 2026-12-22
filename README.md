@@ -2,7 +2,7 @@
 
 Small thumbnails load as usual. Big images and videos wait for a tap, then stay on your device for next time. For **Firefox** and **Firefox for Android**.
 
-![Image Data Saver holding back the big images on an article](store/screenshots/01-held-back.png)
+![Image Data Saver holding back the big images on an article](store/screenshots/01-held-back.jpg)
 
 - **AMO ID**: `image-data-saver@zzskm.github.io`
 - **License**: [MIT](LICENSE)

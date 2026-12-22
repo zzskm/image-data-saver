@@ -30,7 +30,8 @@
 
 ## スクリーンショットの説明
 
-1. 01-held-back.png — 重い画像と動画はタップするまで待機。
-2. 02-tap-to-load.png — 見たいものだけタップで読み込み。
-3. 03-android.png — Android 版 Firefox でも、明るい画面でも暗い画面でも。
-4. 04-settings.png — 設定は変更するとすぐ保存。
+1. 01-held-back.jpg — 重い画像と動画はタップするまで待機。
+2. 02-tap-to-load.jpg — 見たいものだけタップで読み込み。
+3. 03-view-all.jpg — ページの画像をまとめて表示。
+4. 04-android.jpg — Android 版 Firefox でも、明るい画面でも暗い画面でも。
+5. 05-settings.jpg — 設定は変更するとすぐ保存。

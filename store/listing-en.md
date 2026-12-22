@@ -30,10 +30,11 @@ Heads-up: video players that stream in small pieces, like most big video sites, 
 
 ## Screenshot captions
 
-1. 01-held-back.png — Big images and videos wait for you.
-2. 02-tap-to-load.png — Tap to load just the one you want.
-3. 03-android.png — On Firefox for Android, light or dark.
-4. 04-settings.png — Settings save as you go.
+1. 01-held-back.jpg — Big images and videos wait for you.
+2. 02-tap-to-load.jpg — Tap to load just the one you want.
+3. 03-view-all.jpg — See every image on the page in one place.
+4. 04-android.jpg — On Firefox for Android, light or dark.
+5. 05-settings.jpg — Settings save as you go.
 
 ## Categories and tags
 

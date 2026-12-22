@@ -30,7 +30,8 @@
 
 ## 스크린샷 설명
 
-1. 01-held-back.png — 큰 이미지와 동영상은 탭할 때까지 기다려요.
-2. 02-tap-to-load.png — 보고 싶은 것만 탭해서 불러오세요.
-3. 03-android.png — Android용 Firefox에서도, 밝은 화면이든 어두운 화면이든.
-4. 04-settings.png — 설정은 바꾸면 바로 저장돼요.
+1. 01-held-back.jpg — 큰 이미지와 동영상은 탭할 때까지 기다려요.
+2. 02-tap-to-load.jpg — 보고 싶은 것만 탭해서 불러오세요.
+3. 03-view-all.jpg — 페이지의 모든 이미지를 한곳에서 모아 보세요.
+4. 04-android.jpg — Android용 Firefox에서도, 밝은 화면이든 어두운 화면이든.
+5. 05-settings.jpg — 설정은 바꾸면 바로 저장돼요.
