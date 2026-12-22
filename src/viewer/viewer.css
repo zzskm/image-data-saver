@@ -207,6 +207,8 @@ h1 {
 
 .gallery.is-grid .card-media {
   aspect-ratio: 1 / 1;
+  /* Without this a tall image stretches its square, and the whole row with it. */
+  min-height: 0;
 }
 
 .card-img {
