@@ -493,24 +493,64 @@ test("placeholder SVG drops text that does not fit small boxes", () => {
   assert.match(full, /Tap to load image/);
 });
 
-test("placeholder SVG repeats labels vertically on tall images so tap hint stays visible", () => {
+test("tall placeholders repeat the label once per screen, never two on one screen", () => {
   const text = { size: "1.8 MB · JPG", short: "1.8 MB", action: "Tap to load image" };
+  const labelYs = (boxHeight, viewportHeight, boxWidth = 360) => {
+    const svg = CTLPlaceholder.buildPlaceholderSvg({ boxWidth, boxHeight, viewportHeight, text });
+    const label = boxWidth >= 120 ? "Tap to load image" : "1.8 MB";
+    return [...svg.matchAll(/<text x="[^"]*" y="([^"]+)"[^>]*>([^<]*)</g)]
+      .filter((m) => m[2] === label)
+      .map((m) => Number(m[1]));
+  };
 
-  // Normal height (< 560px) renders a single centered block.
-  const normal = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 360, boxHeight: 480, text });
-  assert.equal((normal.match(/Tap to load image/g) || []).length, 1);
+  // Up to about a screen and a half: one centered block.
+  for (const h of [480, 800, 1200]) assert.equal(labelYs(h, 800).length, 1);
+  assert.equal(labelYs(2000, 800).length, 2);
 
-  // Tall image (900px) renders 2 evenly spaced blocks.
-  const tall900 = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 360, boxHeight: 900, text });
-  assert.equal((tall900.match(/Tap to load image/g) || []).length, 2);
+  for (const viewport of [360, 700, 800, 1300]) {
+    for (const width of [360, 80]) {
+      for (let h = 300; h <= viewport * 19; h += 170) {
+        const ys = labelYs(h, viewport, width);
+        assert.ok(ys.length >= 1);
+        for (let i = 1; i < ys.length; i++) assert.ok(ys[i] - ys[i - 1] > viewport);
+        // Neither end leaves a full screen without a label.
+        assert.ok(ys[0] > 0 && ys[0] < viewport);
+        assert.ok(ys.at(-1) < h && h - ys.at(-1) < viewport);
+      }
+    }
+  }
 
-  // Very tall image (2000px) renders 4 blocks.
-  const tall2000 = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 360, boxHeight: 2000, text });
-  assert.equal((tall2000.match(/Tap to load image/g) || []).length, 4);
+  // Extremely tall images cap the repeats and spread them out; no viewport uses a default.
+  assert.equal(labelYs(100000, 800).length, 20);
+  assert.equal(labelYs(2000, undefined).length, 2);
+});
 
-  // Extremely tall image caps repeats at 20.
-  const huge = CTLPlaceholder.buildPlaceholderSvg({ boxWidth: 360, boxHeight: 20000, text });
-  assert.equal((huge.match(/Tap to load image/g) || []).length, 20);
+test("largestSrcsetUrl picks the biggest http(s) candidate", () => {
+  const base = "https://a.com/p/";
+  const pick = (srcset) => CTLFilter.largestSrcsetUrl(srcset, base);
+  assert.equal(pick("s.jpg 400w, l.jpg 1600w, m.jpg 800w"), "https://a.com/p/l.jpg");
+  assert.equal(pick("a.jpg, b.jpg 2x, c.jpg 1.5x"), "https://a.com/p/b.jpg");
+  assert.equal(pick("/w_400,h_300/a.jpg 1x, /w_800,h_600/a.jpg 2x"), "https://a.com/w_800,h_600/a.jpg");
+  assert.equal(pick("data:image/png;base64,AA 3x, ok.jpg 1x"), "https://a.com/p/ok.jpg");
+  assert.equal(pick(""), "");
+  assert.equal(pick(null), "");
+});
+
+test("referrerFor sends the full page address only to the page's own site", () => {
+  const { referrerFor } = CTLFilter;
+  const page = "https://user:pw@news.com/a/b?token=1#frag";
+  assert.equal(referrerFor("https://news.com/i.jpg", page), "https://news.com/a/b?token=1");
+  assert.equal(referrerFor("https://img.news.com/i.jpg", page), "https://news.com/");
+  assert.equal(referrerFor("https://cdn.net/i.jpg", page), "https://news.com/");
+  assert.equal(referrerFor("http://cdn.net/i.jpg", page), "");
+  assert.equal(referrerFor("http://cdn.net/i.jpg", "http://news.com/x"), "http://news.com/");
+  assert.equal(referrerFor("https://cdn.net/i.jpg", "about:blank"), "");
+  assert.equal(referrerFor("https://cdn.net/i.jpg", ""), "");
+});
+
+test("showViewAllButton defaults to on and can be turned off", () => {
+  assert.equal(CTLSettings.normalizeSettings({}).showViewAllButton, true);
+  assert.equal(CTLSettings.normalizeSettings({ showViewAllButton: false }).showViewAllButton, false);
 });
 
 test("describeFormat and background color helpers", () => {

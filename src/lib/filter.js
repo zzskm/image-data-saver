@@ -14,17 +14,8 @@
       const pattern = rawPattern.trim();
       if (!pattern) continue;
 
-      if (pattern.startsWith("/") && pattern.endsWith("/") && pattern.length > 2) {
-        const inner = pattern.slice(1, -1);
-        // Treat simple path segments like "/mini/" or "/thumb/" as literal substring matches
-        // unless the user prefixes with "re:" for explicit regex.
-        if (lowerUrl.includes(pattern.toLowerCase())) {
-          return true;
-        }
-        if (inner && lowerUrl.includes("/" + inner.toLowerCase() + "/")) {
-          return true;
-        }
-      } else if (pattern.startsWith("re:") && pattern.length > 3) {
+      // "/mini/" is plain text like any other pattern; only "re:" marks a regular expression.
+      if (pattern.startsWith("re:") && pattern.length > 3) {
         try {
           const re = new RegExp(pattern.slice(3), "i");
           if (re.test(url)) return true;
@@ -38,20 +29,6 @@
     return false;
   }
 
-  function parseContentLength(responseHeaders) {
-    if (!Array.isArray(responseHeaders)) return null;
-    for (const header of responseHeaders) {
-      if (!header || typeof header.name !== "string") continue;
-      if (header.name.toLowerCase() === "content-length") {
-        const parsed = parseInt(String(header.value || "").trim(), 10);
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          return parsed;
-        }
-      }
-    }
-    return null;
-  }
-
   function findHeader(responseHeaders, name) {
     if (!Array.isArray(responseHeaders)) return null;
     for (const header of responseHeaders) {
@@ -60,6 +37,11 @@
       }
     }
     return null;
+  }
+
+  function parseContentLength(responseHeaders) {
+    const parsed = parseInt(findHeader(responseHeaders, "content-length") || "", 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
   }
 
   /**
@@ -100,14 +82,8 @@
   }
 
   function parseContentType(responseHeaders) {
-    if (!Array.isArray(responseHeaders)) return "";
-    for (const header of responseHeaders) {
-      if (!header || typeof header.name !== "string") continue;
-      if (header.name.toLowerCase() === "content-type") {
-        return String(header.value || "").split(";")[0].trim().toLowerCase();
-      }
-    }
-    return "";
+    const value = findHeader(responseHeaders, "content-type") || "";
+    return value.split(";")[0].trim().toLowerCase();
   }
 
   function resolvePageHost(details) {
@@ -246,51 +222,81 @@
     return { action: "allow", reason: "unknown_size_allowed", sizeBytes: null, contentType };
   }
 
-  function parseSrcsetUrls(srcset, baseURI) {
+  /**
+   * Entries of a srcset as { url, descriptor }, with url resolved against baseURI. Follows the
+   * HTML parsing rules, so commas inside URLs (e.g. w_400,h_300) are preserved.
+   */
+  function parseSrcset(srcset, baseURI) {
     if (!srcset || typeof srcset !== "string") return [];
     const results = [];
-    const seen = new Set();
-
-    // Parse srcset per HTML spec rules so commas inside URLs (e.g. w_400,h_300) are preserved.
     let pos = 0;
     const len = srcset.length;
 
     while (pos < len) {
       // Skip leading whitespace and commas
-      while (pos < len && (srcset[pos] === "," || /\s/.test(srcset[pos]))) {
-        pos++;
-      }
+      while (pos < len && (srcset[pos] === "," || /\s/.test(srcset[pos]))) pos++;
       if (pos >= len) break;
 
       // Read URL token (whitespace terminates URL; trailing comma terminates if no descriptor)
       const urlStart = pos;
-      while (pos < len && !/\s/.test(srcset[pos])) {
-        pos++;
-      }
+      while (pos < len && !/\s/.test(srcset[pos])) pos++;
       let rawUrl = srcset.slice(urlStart, pos);
+      let descriptor = "";
 
       if (rawUrl.endsWith(",")) {
-        // Comma-terminated URL without descriptor
         rawUrl = rawUrl.replace(/,+$/, "");
       } else {
-        // Skip optional descriptor up to the next comma (or end)
-        while (pos < len && srcset[pos] !== ",") {
-          pos++;
-        }
-        if (pos < len && srcset[pos] === ",") pos++;
+        const start = pos;
+        while (pos < len && srcset[pos] !== ",") pos++;
+        descriptor = srcset.slice(start, pos).trim();
       }
 
       if (!rawUrl || rawUrl.startsWith("data:") || rawUrl.startsWith("blob:")) continue;
       try {
-        const resolved = new URL(rawUrl, baseURI).href;
-        if (!seen.has(resolved)) {
-          seen.add(resolved);
-          results.push(resolved);
-        }
+        results.push({ url: new URL(rawUrl, baseURI).href, descriptor });
       } catch (_) {}
     }
 
     return results;
+  }
+
+  function parseSrcsetUrls(srcset, baseURI) {
+    return Array.from(new Set(parseSrcset(srcset, baseURI).map((entry) => entry.url)));
+  }
+
+  /** The http(s) URL with the biggest width or density descriptor; the later one wins a tie. */
+  function largestSrcsetUrl(srcset, baseURI) {
+    let bestUrl = "";
+    let bestScore = -1;
+    for (const { url, descriptor } of parseSrcset(srcset, baseURI)) {
+      if (!/^https?:/.test(url)) continue;
+      const m = /^(\d+(?:\.\d+)?)([wx])$/i.exec(descriptor);
+      const score = !m ? 1 : parseFloat(m[1]) * (m[2].toLowerCase() === "x" ? 1000 : 1);
+      if (score >= bestScore) {
+        bestScore = score;
+        bestUrl = url;
+      }
+    }
+    return bestUrl;
+  }
+
+  /**
+   * Referer for fetching targetUrl on behalf of a page, as browsers send it by default
+   * (strict-origin-when-cross-origin): the page address only to its own site, just the origin
+   * to others, and nothing from https to http.
+   */
+  function referrerFor(targetUrl, pageUrl) {
+    try {
+      const target = new URL(targetUrl);
+      const page = new URL(pageUrl);
+      if (page.protocol !== "http:" && page.protocol !== "https:") return "";
+      if (page.protocol === "https:" && target.protocol !== "https:") return "";
+      return page.origin === target.origin
+        ? page.origin + page.pathname + page.search
+        : page.origin + "/";
+    } catch (_) {
+      return "";
+    }
   }
 
   // Where lazy loaders keep the real URL until they load it: data-original (jQuery Lazy Load),
@@ -337,6 +343,8 @@
     decideOnBeforeRequest,
     decideOnHeadersReceived,
     parseSrcsetUrls,
+    largestSrcsetUrl,
+    referrerFor,
     lazySourceUrls
   };
 

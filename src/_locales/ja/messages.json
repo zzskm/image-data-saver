@@ -382,6 +382,12 @@
   "popupViewAll": {
     "message": "すべて表示"
   },
+  "optionsViewAllButtonTitle": {
+    "message": "ページにボタンを表示"
+  },
+  "optionsViewAllButtonHint": {
+    "message": "保留した画像があるページの左下に表示します。ツールバーのボタンからも開けます。"
+  },
   "viewerEmptyShort": {
     "message": "このページに画像が見つかりませんでした"
   },

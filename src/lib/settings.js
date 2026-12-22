@@ -32,6 +32,8 @@
     blockUnknownSize: true,
     // Apply the same size limit to <video> files (mp4, webm...). Audio is never blocked.
     blockVideos: true,
+    // Show the "View all images" button on pages that have held-back images.
+    showViewAllButton: true,
     // Allow images matching thumbnail URL patterns without blocking.
     allowThumbnailPatterns: true,
     thumbnailPatterns: DEFAULT_THUMBNAIL_PATTERNS.slice(),
@@ -120,6 +122,10 @@
           : DEFAULT_SETTINGS.blockUnknownSize,
       blockVideos:
         typeof src.blockVideos === "boolean" ? src.blockVideos : DEFAULT_SETTINGS.blockVideos,
+      showViewAllButton:
+        typeof src.showViewAllButton === "boolean"
+          ? src.showViewAllButton
+          : DEFAULT_SETTINGS.showViewAllButton,
       allowThumbnailPatterns:
         typeof src.allowThumbnailPatterns === "boolean"
           ? src.allowThumbnailPatterns

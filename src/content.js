@@ -8,7 +8,7 @@
     isHostWhitelisted,
     formatBytes
   } = globalThis.CTLSettings;
-  const { parseSrcsetUrls, lazySourceUrls } = globalThis.CTLFilter;
+  const { parseSrcsetUrls, largestSrcsetUrl, lazySourceUrls } = globalThis.CTLFilter;
   const { t } = globalThis.CTLI18n;
   const PH = globalThis.CTLPlaceholder;
 
@@ -27,6 +27,7 @@
   const ORIG_POSTER_ATTR = "data-ctl-orig-poster";
   const ORIG_CONTROLS_ATTR = "data-ctl-orig-controls";
   const SIZING_ATTR = "data-ctl-sizing";
+  const VIEW_ALL_ATTR = "data-ctl-view-all";
   const NONE = "__NONE__";
   const STYLE_ID = "ctl-click-to-load-style";
   const AR_PROP = "--ctl-ar";
@@ -45,6 +46,9 @@
   const inFlightChecks = new WeakSet();
   const placeholders = new WeakMap(); // element -> placeholder state
   let resizeObserver = null;
+  let viewAllAllowed = false; // the setting, once the background has answered
+  let viewAllWanted = false; // this page has had an image held back
+  let viewAllHost = null;
 
   function injectStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -382,6 +386,14 @@
     el.setAttribute("title", text);
   }
 
+  // An iframe sized to its content is as tall as the image itself; the screen is the limit there.
+  function visibleHeight() {
+    const inner = window.innerHeight;
+    if (window === window.top) return inner;
+    const screenHeight = window.screen ? window.screen.availHeight : 0;
+    return screenHeight > 0 ? Math.min(inner, screenHeight) : inner;
+  }
+
   function renderPlaceholder(el, ph, force) {
     if (ph.plain) return;
     const attr = ph.kind === "video" ? "poster" : "src";
@@ -391,6 +403,7 @@
       return;
     }
     const box = ph.box || { w: ph.intrinsic.width, h: ph.intrinsic.height };
+    const viewportHeight = visibleHeight();
     const url = PH.buildPlaceholderDataUrl({
       kind: ph.kind,
       state: ph.state,
@@ -399,9 +412,10 @@
       height: ph.intrinsic.height,
       boxWidth: box.w,
       boxHeight: box.h,
+      viewportHeight,
       text: placeholderLabels(ph)
     });
-    ph.rendered = { w: box.w, h: box.h };
+    ph.rendered = { w: box.w, h: box.h, viewportHeight };
     if (current !== url) el.setAttribute(attr, url);
   }
 
@@ -423,6 +437,22 @@
       renderPlaceholder(el, ph, false);
     }
   }
+
+  // Labels on tall placeholders are one screen apart, so a rotated phone or a resized window
+  // needs them redrawn. Mobile toolbars sliding in and out change the height too little to matter.
+  let respaceTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(respaceTimer);
+    respaceTimer = setTimeout(() => {
+      const height = visibleHeight();
+      document.querySelectorAll(`[${BLOCKED_ATTR}="true"]`).forEach((el) => {
+        const ph = placeholders.get(el);
+        if (!ph || !ph.rendered) return;
+        const before = ph.rendered.viewportHeight;
+        if (Math.abs(height - before) >= before * 0.15) renderPlaceholder(el, ph, false);
+      });
+    }, 200);
+  });
 
   function observePlaceholderSize(el) {
     if (typeof ResizeObserver !== "function") return;
@@ -518,14 +548,10 @@
   // ---------------------------------------------------------------------------
 
   function extractCandidateUrls(img) {
-    const urls = [];
-    const seen = new Set();
+    const urls = new Set();
     const add = (raw) => {
       const resolved = resolveHttpUrl(raw);
-      if (resolved && !seen.has(resolved)) {
-        seen.add(resolved);
-        urls.push(resolved);
-      }
+      if (resolved) urls.add(resolved);
     };
 
     const isCurrentlyBlocked = img.getAttribute(BLOCKED_ATTR) === "true";
@@ -566,7 +592,7 @@
       }
     }
 
-    return urls;
+    return Array.from(urls);
   }
 
   function markImageBlocked(img, targetUrl, sizeBytes, contentType, state) {
@@ -583,9 +609,12 @@
       contentType,
       state: state || "blocked"
     });
+    wantViewAllButton();
   }
 
-  async function fallbackToDirectLoad(img, candidateUrls) {
+  // `temporary` is for a download that failed for now (offline, server busy): the URL is let
+  // through for this page only, not on every later visit.
+  async function fallbackToDirectLoad(img, candidateUrls, temporary) {
     if (img.getAttribute(FALLBACK_ATTR) === "true") {
       markImageBlocked(img, img.dataset.ctlUrl || (candidateUrls && candidateUrls[0]), null, "", "error");
       return;
@@ -602,7 +631,8 @@
     try {
       await browser.runtime.sendMessage({
         type: "ALLOW_IMAGE_FALLBACK",
-        urls
+        urls,
+        temporary: Boolean(temporary)
       });
     } catch (_) {
       img.removeAttribute(FALLBACK_ATTR);
@@ -662,6 +692,7 @@
     img.setAttribute(LOADING_ATTR, "true");
     img.removeAttribute("srcset");
     img.src = objectUrl;
+    wantViewAllButton();
   }
 
   async function loadBlockedImage(img) {
@@ -692,7 +723,7 @@
       }
 
       if (res && res.fallbackSuggested) {
-        await fallbackToDirectLoad(img, candidateUrls);
+        await fallbackToDirectLoad(img, candidateUrls, res.temporary);
         return;
       }
     } catch (_) {
@@ -847,14 +878,10 @@
   // ---------------------------------------------------------------------------
 
   function extractMediaCandidateUrls(media) {
-    const urls = [];
-    const seen = new Set();
+    const urls = new Set();
     const add = (raw) => {
       const resolved = resolveHttpUrl(raw);
-      if (resolved && !seen.has(resolved)) {
-        seen.add(resolved);
-        urls.push(resolved);
-      }
+      if (resolved) urls.add(resolved);
     };
 
     // Saved originals only count while the placeholder is up; otherwise the live URLs win.
@@ -869,7 +896,7 @@
       add(source.getAttribute("src"));
       if (isCurrentlyBlocked) add(source.getAttribute(ORIG_SOURCE_SRC_ATTR));
     }
-    return urls;
+    return Array.from(urls);
   }
 
   function markVideoBlocked(video, targetUrl, sizeBytes, contentType) {
@@ -1309,6 +1336,8 @@
       if (typeof state.enabled === "boolean") {
         pageActive = state.enabled;
       }
+      viewAllAllowed = state.showViewAllButton === true;
+      syncViewAllButton();
     })
     .catch(() => {});
 
@@ -1318,6 +1347,8 @@
       if (area !== "local" || !changes[SETTINGS_KEY] || !changes[SETTINGS_KEY].newValue) return;
       const next = normalizeSettings(changes[SETTINGS_KEY].newValue);
       pageActive = next.enabled && !isHostWhitelisted(pageHost, next.whitelistedHosts);
+      viewAllAllowed = next.showViewAllButton;
+      syncViewAllButton();
     });
   }
 
@@ -1357,46 +1388,7 @@
   }
 
   function pickLargestSrcsetUrl(srcset) {
-    if (!srcset || typeof srcset !== "string") return "";
-    let bestUrl = "";
-    let bestScore = -1;
-    let pos = 0;
-    const len = srcset.length;
-
-    while (pos < len) {
-      while (pos < len && (srcset[pos] === "," || /\s/.test(srcset[pos]))) pos++;
-      if (pos >= len) break;
-
-      const start = pos;
-      while (pos < len && !/\s/.test(srcset[pos])) pos++;
-      let rawUrl = srcset.slice(start, pos);
-      let desc = "";
-
-      if (rawUrl.endsWith(",")) {
-        rawUrl = rawUrl.replace(/,+$/, "");
-      } else {
-        const descStart = pos;
-        while (pos < len && srcset[pos] !== ",") pos++;
-        desc = srcset.slice(descStart, pos).trim();
-        if (pos < len && srcset[pos] === ",") pos++;
-      }
-
-      const resolved = resolveHttpUrl(rawUrl);
-      if (!resolved) continue;
-
-      let score = 0;
-      const wMatch = /^(\d+(?:\.\d+)?)w$/i.exec(desc);
-      const xMatch = /^(\d+(?:\.\d+)?)x$/i.exec(desc);
-      if (wMatch) score = parseFloat(wMatch[1]);
-      else if (xMatch) score = parseFloat(xMatch[1]) * 1000;
-      else score = 1;
-
-      if (score >= bestScore) {
-        bestScore = score;
-        bestUrl = resolved;
-      }
-    }
-    return bestUrl;
+    return largestSrcsetUrl(srcset, document.baseURI);
   }
 
   function bestPictureSourceUrl(img, isBlocked) {
@@ -1529,6 +1521,102 @@
       title: document.title || "",
       items
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // "View all images" button on the page
+  //
+  // Shown in the top document once an image there was held back (or came from the cache). It
+  // lives in a closed shadow root outside <body>, so page styles and scripts leave it alone.
+  // ---------------------------------------------------------------------------
+
+  function wantViewAllButton() {
+    viewAllWanted = true;
+    syncViewAllButton();
+  }
+
+  function syncViewAllButton() {
+    if (window !== window.top) return;
+    if (!viewAllAllowed || !viewAllWanted || !pageActive) {
+      if (viewAllHost) viewAllHost.remove();
+      return;
+    }
+    const root = document.documentElement;
+    if (document.readyState === "loading" || !(root instanceof HTMLElement)) return;
+    if (!viewAllHost) {
+      // Firefox runs a fresh copy of this script in open tabs after an update.
+      document.querySelectorAll(`[${VIEW_ALL_ATTR}]`).forEach((el) => el.remove());
+      viewAllHost = buildViewAllButton();
+    }
+    if (!viewAllHost.isConnected) root.appendChild(viewAllHost);
+  }
+
+  function buildViewAllButton() {
+    const host = document.createElement("div");
+    host.setAttribute(VIEW_ALL_ATTR, "true");
+    for (const [name, value] of [
+      ["all", "initial"],
+      ["position", "fixed"],
+      ["left", "12px"],
+      // Clears the tab bars many mobile sites pin to the bottom.
+      ["bottom", "calc(72px + env(safe-area-inset-bottom, 0px))"],
+      ["z-index", "2147483646"]
+    ]) {
+      host.style.setProperty(name, value, "important");
+    }
+
+    const pal = PH.PALETTES.light;
+    const style = document.createElement("style");
+    style.textContent = `
+      button {
+        min-height: 40px;
+        max-width: calc(100vw - 24px);
+        padding: 8px 16px;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 20px;
+        background: ${pal.accent};
+        color: #ffffff;
+        font: 600 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) { background: #2f5478; }
+      button:focus-visible { outline: 2px solid ${pal.accent}; outline-offset: 2px; }
+      button:disabled { cursor: default; }
+      @media print { button { display: none; } }
+    `;
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = t("popupViewAll");
+    button.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.isTrusted) openViewAll(button);
+    });
+
+    host.attachShadow({ mode: "closed" }).append(style, button);
+    return host;
+  }
+
+  async function openViewAll(button) {
+    button.disabled = true;
+    let problem = "";
+    try {
+      const res = await browser.runtime.sendMessage({ type: "OPEN_VIEWER_FOR_TAB" });
+      if (!res || !res.ok) problem = res && res.empty ? "viewerEmptyShort" : "popupReloadToRetry";
+    } catch (_) {
+      problem = "popupReloadToRetry";
+    }
+    if (problem) {
+      button.textContent = t(problem);
+      await new Promise((resolve) => setTimeout(resolve, 1800));
+      button.textContent = t("popupViewAll");
+    }
+    button.disabled = false;
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", syncViewAllButton, { once: true });
   }
 
   // Handle commands from Popup ("Load all images on this page", "View all images").

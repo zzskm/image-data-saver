@@ -60,13 +60,6 @@
     return parts.join(" · ");
   }
 
-  function displayFilename(entry, index) {
-    if (entry.filename) return entry.filename;
-    const fmt = describeFormat(entry.contentType, entry.url).toLowerCase();
-    const num = String(index + 1).padStart(2, "0");
-    return fmt ? `image-${num}.${fmt}` : `image-${num}`;
-  }
-
   function downloadFilename(entry, index) {
     if (entry.filename) return entry.filename;
     const num = String(index + 1).padStart(2, "0");
@@ -143,6 +136,11 @@
     const metaLine = formatMetaLine(entry);
 
     el.classList.toggle("is-loaded", entry.state === "loaded");
+    // Holding the image's place keeps the ones below it off screen, so they are not fetched yet.
+    if (entry.width && entry.height) {
+      mediaEl.classList.add("has-ratio");
+      mediaEl.style.setProperty("--ratio", `${entry.width} / ${entry.height}`);
+    }
     badgeEl.textContent = [numLabel, describeFormat(entry.contentType, entry.filename || entry.url)]
       .filter(Boolean)
       .join(" · ");
@@ -296,7 +294,8 @@
   }
 
   function enqueueFetch(entry, priority) {
-    if (!entry || entry.state === "loaded" || entry.state === "loading") return;
+    if (!entry) return;
+    // Queued entries already count as loading; the one being looked at goes first.
     if (fetchQueue.includes(entry)) {
       if (priority) {
         const at = fetchQueue.indexOf(entry);
@@ -305,6 +304,7 @@
       }
       return;
     }
+    if (entry.state === "loaded" || entry.state === "loading") return;
     entry.state = "loading";
     updateCardUI(entry);
     if (priority) fetchQueue.unshift(entry);
@@ -394,7 +394,7 @@
     if (lightboxPos < 0 || lightboxPos >= visibleEntries.length) return;
     const entry = visibleEntries[lightboxPos];
     lbCounter.textContent = `${lightboxPos + 1} / ${visibleEntries.length}`;
-    lbMeta.textContent = [formatMetaLine(entry), displayFilename(entry, lightboxPos)]
+    lbMeta.textContent = [formatMetaLine(entry), downloadFilename(entry, lightboxPos)]
       .filter(Boolean)
       .join(" · ");
     lbPrevBtn.disabled = lightboxPos <= 0;
@@ -415,7 +415,7 @@
       lbStatus.hidden = false;
       lbStatus.textContent = entry.state === "error" ? t("phRetry") : t("phLoading");
       lbSaveBtn.disabled = true;
-      if (entry.state === "idle") enqueueFetch(entry, true);
+      if (entry.state !== "error") enqueueFetch(entry, true);
     }
   }
 
@@ -470,6 +470,10 @@
     const entry = visibleEntries[lightboxPos];
     if (!entry.blobUrl) return;
     triggerDownload(entry.blobUrl, downloadFilename(entry, lightboxPos));
+  });
+  lbStatus.addEventListener("click", () => {
+    const entry = visibleEntries[lightboxPos];
+    if (entry && entry.state === "error") enqueueFetch(entry, true);
   });
   lightbox.addEventListener("click", (e) => {
     if (e.target === lightbox || e.target.id === "lbStage") closeLightbox();

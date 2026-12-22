@@ -16,6 +16,7 @@
   const maxAllowedSizeKBEl = document.getElementById("maxAllowedSizeKB");
   const blockUnknownSizeEl = document.getElementById("blockUnknownSize");
   const blockVideosEl = document.getElementById("blockVideos");
+  const showViewAllButtonEl = document.getElementById("showViewAllButton");
   const allowThumbnailPatternsEl = document.getElementById("allowThumbnailPatterns");
   const thumbnailPatternsEl = document.getElementById("thumbnailPatterns");
   const resetPatternsBtn = document.getElementById("resetPatternsBtn");
@@ -41,6 +42,7 @@
   const CHECK_FIELDS = {
     blockUnknownSize: blockUnknownSizeEl,
     blockVideos: blockVideosEl,
+    showViewAllButton: showViewAllButtonEl,
     allowThumbnailPatterns: allowThumbnailPatternsEl
   };
   const TYPING_DELAY_MS = 800;

@@ -151,35 +151,7 @@
       ? t("popupWhitelistRemove")
       : t("popupWhitelistAdd");
 
-    viewAllBtn.addEventListener("click", async () => {
-    if (activeTabId < 0 || viewAllBusy) return;
-    viewAllBusy = true;
-    viewAllBtn.disabled = true;
-    try {
-      const res = await browser.runtime.sendMessage({
-        type: "OPEN_VIEWER_FOR_TAB",
-        tabId: activeTabId,
-        pageUrl: activeTabUrl,
-        pageTitle: activeTabTitle,
-        windowId: activeWindowId,
-        incognito: activeIncognito
-      });
-      if (res && res.ok) {
-        window.close();
-        return;
-      }
-      viewAllBtn.textContent = res && res.empty ? t("viewerEmptyShort") : t("popupReloadToRetry");
-    } catch (_) {
-      viewAllBtn.textContent = t("popupReloadToRetry");
-    }
-    setTimeout(() => {
-      viewAllBusy = false;
-      viewAllBtn.textContent = t("popupViewAll");
-      viewAllBtn.disabled = activeTabId < 0 || !activeHost;
-    }, 1800);
-  });
-
-  thresholdChips.forEach((chip) => {
+    thresholdChips.forEach((chip) => {
       chip.disabled = false;
       chip.setAttribute("aria-pressed", String(Number(chip.dataset.kb) === settings.maxAllowedSizeKB));
     });
@@ -199,35 +171,7 @@
     loadAllBtn.disabled = true;
     viewAllBtn.disabled = true;
     toggleWhitelistBtn.disabled = true;
-    viewAllBtn.addEventListener("click", async () => {
-    if (activeTabId < 0 || viewAllBusy) return;
-    viewAllBusy = true;
-    viewAllBtn.disabled = true;
-    try {
-      const res = await browser.runtime.sendMessage({
-        type: "OPEN_VIEWER_FOR_TAB",
-        tabId: activeTabId,
-        pageUrl: activeTabUrl,
-        pageTitle: activeTabTitle,
-        windowId: activeWindowId,
-        incognito: activeIncognito
-      });
-      if (res && res.ok) {
-        window.close();
-        return;
-      }
-      viewAllBtn.textContent = res && res.empty ? t("viewerEmptyShort") : t("popupReloadToRetry");
-    } catch (_) {
-      viewAllBtn.textContent = t("popupReloadToRetry");
-    }
-    setTimeout(() => {
-      viewAllBusy = false;
-      viewAllBtn.textContent = t("popupViewAll");
-      viewAllBtn.disabled = activeTabId < 0 || !activeHost;
-    }, 1800);
-  });
-
-  thresholdChips.forEach((chip) => {
+    thresholdChips.forEach((chip) => {
       chip.disabled = true;
     });
     resetClearButton();

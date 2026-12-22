@@ -250,27 +250,25 @@
     return 0;
   }
 
-  // Tall placeholders repeat their label block every ~450px so the tap hint stays visible
-  // anywhere the user scrolls inside a long image (webtoons, screenshots, infographics).
-  const TALL_REPEAT_MIN_HEIGHT = 560;
-  const TALL_BAND_HEIGHT = 450;
+  // Tall placeholders repeat their label block so the tap hint stays in reach anywhere inside a
+  // long image (webtoons, screenshots, infographics). Blocks sit one screen plus their own
+  // height apart, so two never share the screen.
+  const DEFAULT_VIEWPORT_HEIGHT = 800;
   const TALL_MAX_REPEATS = 20;
 
-  function repeatCenters(h) {
-    if (h < TALL_REPEAT_MIN_HEIGHT) return [h / 2];
-    const count = Math.min(TALL_MAX_REPEATS, Math.max(2, Math.round(h / TALL_BAND_HEIGHT)));
-    const band = h / count;
-    const centers = [];
-    for (let i = 0; i < count; i++) {
-      centers.push(band * (i + 0.5));
-    }
-    return centers;
+  function repeatCenters(h, viewportHeight, blockHeight) {
+    const screen = positiveOr(viewportHeight, DEFAULT_VIEWPORT_HEIGHT) + blockHeight;
+    // The first and last blocks stay at least a quarter screen away from the edges.
+    const count = clamp(1 + Math.floor(h / screen - 0.5), 1, TALL_MAX_REPEATS);
+    const step = Math.max(screen, h / TALL_MAX_REPEATS);
+    const first = (h - step * (count - 1)) / 2;
+    return Array.from({ length: count }, (_, i) => first + step * i);
   }
 
   // Icon with up to two text lines, centered (or repeated vertically on tall boxes).
   // Returns "" when even the icon does not fit.
   function layoutFull(ctx) {
-    const { w, h, cx, kind, state, pal, line1, line2 } = ctx;
+    const { w, h, cx, kind, state, pal, line1, line2, viewportHeight } = ctx;
     const iconSize = state === "blocked" && kind === "video" ? 44 : 30;
     const maxTextWidth = w - 20;
     const rows = [{ icon: true, gap: 0, height: iconSize }];
@@ -297,7 +295,7 @@
     if (blockHeight > h - 12) return "";
 
     let out = "";
-    for (const cy of repeatCenters(h)) {
+    for (const cy of repeatCenters(h, viewportHeight, blockHeight)) {
       let y = cy - blockHeight / 2;
       for (const row of rows) {
         y += row.gap;
@@ -313,7 +311,7 @@
 
   // Smaller boxes: icon plus, if room, the file size.
   function layoutCompact(ctx) {
-    const { w, h, cx, kind, state, pal, shortText } = ctx;
+    const { w, h, cx, kind, state, pal, shortText, viewportHeight } = ctx;
     const minSide = Math.min(w, h);
     const iconSize = clamp(minSide * (state === "blocked" && kind === "video" ? 0.5 : 0.42), 14, 28);
     const text = state === "error" ? "" : shortText;
@@ -323,13 +321,13 @@
       text &&
       estimateTextWidth(text, textSize) <= w - 8 &&
       h >= iconSize + 4 + lineHeight + 6;
-    const centers = repeatCenters(h);
+    const blockHeight = fits ? iconSize + 4 + lineHeight : iconSize;
     let out = "";
-    for (const cy of centers) {
+    for (const cy of repeatCenters(h, viewportHeight, blockHeight)) {
       if (!fits) {
         out += drawIcon(kind, state, cx, cy, iconSize, pal);
       } else {
-        const top = cy - (iconSize + 4 + lineHeight) / 2;
+        const top = cy - blockHeight / 2;
         out +=
           drawIcon(kind, state, cx, top + iconSize / 2, iconSize, pal) +
           drawText(text, textSize, 600, pal.text, cx, top + iconSize + 4 + lineHeight / 2);
@@ -343,6 +341,7 @@
    *  - width/height: natural size, which drives layout wherever the page leaves a dimension auto.
    *  - boxWidth/boxHeight: the size the element is actually drawn at. It becomes the viewBox, so
    *    text and icons are drawn at 1:1 CSS pixels instead of being scaled with the box.
+   *  - viewportHeight: the visible screen height, which spaces the labels of a tall box.
    *  - text: { size, short, action, loading, retry } labels, already localized.
    */
   function buildPlaceholderSvg(opts) {
@@ -365,7 +364,18 @@
         : [labels.size, state === "loading" ? labels.loading : labels.action];
     const [line1, line2] = lines.filter(Boolean);
 
-    const ctx = { w, h, cx, kind, state, pal, line1, line2, shortText: labels.short || "" };
+    const ctx = {
+      w,
+      h,
+      cx,
+      kind,
+      state,
+      pal,
+      line1,
+      line2,
+      shortText: labels.short || "",
+      viewportHeight: o.viewportHeight
+    };
     let content = "";
     if (w >= 120 && h >= 96) content = layoutFull(ctx);
     if (!content && w >= 44 && h >= 36) content = layoutCompact(ctx);

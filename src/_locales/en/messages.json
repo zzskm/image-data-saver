@@ -382,6 +382,12 @@
   "popupViewAll": {
     "message": "View all images"
   },
+  "optionsViewAllButtonTitle": {
+    "message": "Show the button on pages"
+  },
+  "optionsViewAllButtonHint": {
+    "message": "Appears at the bottom left of pages with held-back images. The toolbar button can open it too."
+  },
   "viewerEmptyShort": {
     "message": "No images found on this page"
   },

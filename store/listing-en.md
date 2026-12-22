@@ -18,11 +18,15 @@ Works on Firefox for desktop and Android.
 
 Heads-up: video players that stream in small pieces, like most big video sites, aren't held back. Large background images are, so add a site to "Sites that always load" if it needs them.
 
-## Release notes — 1.1.3
+## Release notes — 1.1.4
 
-• Added "View all images" in the toolbar popup to browse every image on the page in a scroll or grid view, with a fullscreen viewer and direct save button.
-• Fixed saved images turning into .bin files when servers send generic or non-standard image types. The real format and filename are now preserved.
-• Very tall image placeholders now repeat the "Tap to load" label along their height so it stays easy to spot while scrolling.
+• "View all images" now has a button right on the page, at the bottom left, whenever images are held back. You can turn it off in Settings.
+• Long images now show one "Tap to load" label per screen instead of two at once.
+• Fixed saved images being deleted all at once when many loaded together near the storage limit, or when one was bigger than the limit.
+• "View all images" uses less data: images further down wait until you scroll near them, and the one you open loads first.
+• Better privacy: other sites' image servers now get only the site name, not the full page address.
+• After a brief network error, an image is no longer let through on every later visit.
+• Smaller download.
 
 ## Screenshot captions
 

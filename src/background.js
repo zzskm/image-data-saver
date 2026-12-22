@@ -14,7 +14,8 @@
   const {
     resolvePageHost,
     decideOnBeforeRequest,
-    decideOnHeadersReceived
+    decideOnHeadersReceived,
+    referrerFor
   } = globalThis.CTLFilter;
 
   const {
@@ -53,6 +54,7 @@
   const tabAllowedUrls = new Map(); // tabId -> Set<string>
   const blockedByTab = new Map(); // tabId -> Map<string, BlockedEntry>
   const tabHostMap = new Map(); // tabId -> hostname
+  const committedLoads = new Set(); // tabIds whose new page is showing but still loading
   const initialUrlByRequestId = new Map(); // requestId -> URL before the first redirect
   const badgeTextByTab = new Map(); // tabId -> text last sent
   const pendingBadgeTabs = new Set();
@@ -68,6 +70,7 @@
   let badgeFlushTimer = 0;
   let blockedNoticeTimer = 0;
   let dbPromise = null;
+  let pruneChain = Promise.resolve();
   let initCompleted = false;
 
   function openDB() {
@@ -204,7 +207,7 @@
     });
 
     if (!record || !record.blob) {
-      cachedUrls.delete(url);
+      untrackCached(url);
       return null;
     }
 
@@ -215,7 +218,9 @@
     });
 
     const staleTouch = !(Date.now() - (record.lastAccessed || 0) < TOUCH_INTERVAL_MS);
-    if (touch && (staleTouch || normalized.needsPersist)) {
+    // Pruned while it was being read: writing it back would leave a file nothing counts.
+    const stillCached = cachedUrls.has(url);
+    if (touch && stillCached && (staleTouch || normalized.needsPersist)) {
       try {
         record.blob = normalized.blob;
         record.contentType = normalized.contentType;
@@ -236,87 +241,87 @@
     };
   }
 
-  async function saveImageToCache(url, blob, contentType, meta) {
-    const db = await openDB();
-    const size = Number(blob.size) || 0;
-    const filename = (meta && meta.filename) || "";
-    const finalUrl = (meta && meta.finalUrl) || "";
-    let existed = false;
-    let previousSize = 0;
-
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const store = tx.objectStore(STORE_NAME);
-      const getReq = store.get(url);
-
-      getReq.onsuccess = () => {
-        const prev = getReq.result;
-        if (prev) {
-          existed = true;
-          previousSize = Number(prev.size || (prev.blob ? prev.blob.size : 0)) || 0;
-        }
-        store.put({
-          url,
-          blob,
-          size,
-          contentType: contentType || blob.type || "",
-          filename,
-          finalUrl,
-          lastAccessed: Date.now()
-        });
-      };
-
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-
-    cachedUrls.set(url, size);
-    cacheStats = {
-      count: cacheStats.count + (existed ? 0 : 1),
-      totalBytes: Math.max(0, cacheStats.totalBytes - previousSize + size)
-    };
-
-    const maxBytes = settings.cacheMaxMB * 1024 * 1024;
-    if (cacheStats.count > settings.cacheMaxItems || cacheStats.totalBytes > maxBytes) {
-      await pruneCacheIfNeeded(db);
-    }
+  function cacheLimitBytes() {
+    return settings.cacheMaxMB * 1024 * 1024;
   }
 
-  async function pruneCacheIfNeeded(db) {
-    const targetDb = db || (await openDB());
-    const maxItems = settings.cacheMaxItems;
-    const maxBytes = settings.cacheMaxMB * 1024 * 1024;
+  function isCacheOverLimit() {
+    return cacheStats.count > settings.cacheMaxItems || cacheStats.totalBytes > cacheLimitBytes();
+  }
 
-    if (cacheStats.count <= maxItems && cacheStats.totalBytes <= maxBytes) {
-      return;
-    }
+  // cachedUrls and cacheStats only change together, so the totals always match the list.
+  function trackCached(url, size) {
+    untrackCached(url);
+    cachedUrls.set(url, size);
+    cacheStats = { count: cachedUrls.size, totalBytes: cacheStats.totalBytes + size };
+  }
 
-    let nextCount = cacheStats.count;
-    let nextBytes = cacheStats.totalBytes;
+  function untrackCached(url) {
+    const size = cachedUrls.get(url);
+    if (size === undefined) return;
+    cachedUrls.delete(url);
+    cacheStats = {
+      count: cachedUrls.size,
+      totalBytes: Math.max(0, cacheStats.totalBytes - size)
+    };
+  }
 
+  async function saveImageToCache(url, blob, contentType, meta) {
+    const size = Number(blob.size) || 0;
+    // Making room for a file bigger than the whole cache would empty it for nothing.
+    if (size > cacheLimitBytes()) return;
+
+    const db = await openDB();
     await new Promise((resolve, reject) => {
-      const tx = targetDb.transaction(STORE_NAME, "readwrite");
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).put({
+        url,
+        blob,
+        size,
+        contentType: contentType || blob.type || "",
+        filename: (meta && meta.filename) || "",
+        finalUrl: (meta && meta.finalUrl) || "",
+        lastAccessed: Date.now()
+      });
+      tx.oncomplete = () => {
+        trackCached(url, size);
+        resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+
+    if (isCacheOverLimit()) await pruneCacheIfNeeded();
+  }
+
+  // Several images can finish saving at once. Prunes run one after another and check the live
+  // totals at every step, so together they never delete more than the limit asks for.
+  function pruneCacheIfNeeded() {
+    pruneChain = pruneChain.then(pruneCache).catch(syncCacheMetadataFromDB);
+    return pruneChain;
+  }
+
+  async function pruneCache() {
+    if (!isCacheOverLimit()) return;
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
 
       // Oldest first; sizes come from memory, so no record (or blob) is read.
       const cursorReq = store.index("lastAccessed").openKeyCursor();
       cursorReq.onsuccess = (e) => {
         const cursor = e.target.result;
-        if (!cursor || (nextCount <= maxItems && nextBytes <= maxBytes)) return;
-        const url = cursor.primaryKey;
-        store.delete(url);
-        nextBytes -= cachedUrls.get(url) || 0;
-        nextCount--;
-        cachedUrls.delete(url);
+        if (!cursor || !isCacheOverLimit()) return;
+        store.delete(cursor.primaryKey);
+        untrackCached(cursor.primaryKey);
         cursor.continue();
       };
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
-    nextBytes = Math.max(0, nextBytes);
-
-    cacheStats = { count: nextCount, totalBytes: nextBytes };
   }
 
   async function clearCache() {
@@ -561,7 +566,7 @@
     await browser.storage.local.set({ [ALLOWED_URLS_KEY]: trimmed });
   }
 
-  async function initState() {
+  async function loadStoredSettings() {
     try {
       const stored = await browser.storage.local.get([SETTINGS_KEY, ALLOWED_URLS_KEY]);
       if (stored[SETTINGS_KEY]) {
@@ -571,7 +576,9 @@
         allowedFallbackUrls = new Set(stored[ALLOWED_URLS_KEY]);
       }
     } catch (_) {}
+  }
 
+  async function loadTabHosts() {
     try {
       const tabs = await browser.tabs.query({});
       for (const tab of tabs) {
@@ -581,8 +588,11 @@
         }
       }
     } catch (_) {}
+  }
 
-    await syncCacheMetadataFromDB();
+  // Image requests wait for this at browser start, so nothing here waits for anything else.
+  function initState() {
+    return Promise.all([loadStoredSettings(), loadTabHosts(), syncCacheMetadataFromDB()]);
   }
 
   const initPromise = initState().finally(() => {
@@ -614,7 +624,13 @@
       const host = extractHostname(url);
       if (host) tabHostMap.set(tabId, host);
     }
-    if (changeInfo.status === "loading" && changeInfo.url) {
+    if (changeInfo.status === "complete") {
+      committedLoads.delete(tabId);
+    } else if (changeInfo.status === "loading" && changeInfo.url) {
+      // Firefox reports history.replaceState() during a load exactly like a new page. Only the
+      // first URL after a navigation is one; later ones must not forget what was held back.
+      if (committedLoads.has(tabId)) return;
+      committedLoads.add(tabId);
       resetTabForNavigation(tabId);
     }
   }
@@ -630,6 +646,7 @@
     blockedByTab.delete(tabId);
     tabAllowedUrls.delete(tabId);
     tabHostMap.delete(tabId);
+    committedLoads.delete(tabId);
     badgeTextByTab.delete(tabId);
     pendingBadgeTabs.delete(tabId);
     pendingBlockedNotices.delete(tabId);
@@ -646,6 +663,7 @@
       if (details.tabId >= 0) {
         const host = extractHostname(details.url);
         if (host) tabHostMap.set(details.tabId, host);
+        committedLoads.delete(details.tabId);
         resetTabForNavigation(details.tabId);
       }
     },
@@ -660,11 +678,14 @@
     }
 
     const entry = pendingFetchReferrers.get(details.url);
-    const referrer =
+    const pageUrl =
       (entry && entry.referrer) || redirectFetchReferrers.get(details.requestId) || "";
-    if (!referrer) return {};
+    if (!pageUrl) return {};
 
-    redirectFetchReferrers.set(details.requestId, referrer);
+    redirectFetchReferrers.set(details.requestId, pageUrl);
+    // Worked out per hop: a redirect to another site must not carry the full address along.
+    const referrer = referrerFor(details.url, pageUrl);
+    if (!referrer) return {};
     const headers = (details.requestHeaders || []).filter(
       (h) => h.name.toLowerCase() !== "referer"
     );
@@ -866,7 +887,8 @@
         return {
           ok: false,
           error: `HTTP ${response.status}`,
-          fallbackSuggested: true
+          fallbackSuggested: true,
+          temporary: response.status >= 500 || response.status === 429 || response.status === 408
         };
       }
 
@@ -921,7 +943,8 @@
       return {
         ok: false,
         error: err && err.message ? err.message : "Fetch failed",
-        fallbackSuggested: true
+        fallbackSuggested: true,
+        temporary: true
       };
     } finally {
       const refEntry = pendingFetchReferrers.get(url);
@@ -1041,7 +1064,8 @@
             globalEnabled: settings.enabled,
             whitelisted,
             host,
-            maxAllowedSizeKB: settings.maxAllowedSizeKB
+            maxAllowedSizeKB: settings.maxAllowedSizeKB,
+            showViewAllButton: settings.showViewAllButton
           };
         }
 
@@ -1231,8 +1255,13 @@
         }
 
         case "OPEN_VIEWER_FOR_TAB": {
-          if (!isExtensionSender(sender)) return { ok: false, error: "Forbidden" };
-          const targetTabId = typeof message.tabId === "number" ? message.tabId : -1;
+          // The popup names a tab; the button on a page can only open that page's own images.
+          const fromPopup = isExtensionSender(sender);
+          if (!fromPopup && (!sender || sender.frameId !== 0)) {
+            return { ok: false, error: "Forbidden" };
+          }
+          const requestedTabId = fromPopup ? message.tabId : tabId;
+          const targetTabId = typeof requestedTabId === "number" ? requestedTabId : -1;
           if (targetTabId < 0) return { ok: false, error: "Invalid tab" };
 
           let collected = null;
@@ -1288,7 +1317,7 @@
             return { ok: false, empty: true };
           }
 
-          let tabIncognito = Boolean(message.incognito);
+          let tabIncognito = Boolean(message.incognito || isIncognito);
           let windowId = typeof message.windowId === "number" ? message.windowId : undefined;
           try {
             const tab = await browser.tabs.get(targetTabId);

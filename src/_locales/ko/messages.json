@@ -382,6 +382,12 @@
   "popupViewAll": {
     "message": "전체 보기"
   },
+  "optionsViewAllButtonTitle": {
+    "message": "페이지에 버튼 표시"
+  },
+  "optionsViewAllButtonHint": {
+    "message": "보류한 이미지가 있는 페이지의 왼쪽 아래에 나타납니다. 툴바 버튼에서도 열 수 있습니다."
+  },
   "viewerEmptyShort": {
     "message": "이 페이지에서 이미지를 찾지 못했습니다"
   },

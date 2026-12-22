@@ -168,7 +168,8 @@ h1 {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--surface);
-  overflow: hidden;
+  /* Not hidden: that would stop the sticky status inside. */
+  overflow: clip;
   display: flex;
   flex-direction: column;
 }
@@ -185,6 +186,23 @@ h1 {
 
 .gallery.is-feed .card-media {
   min-height: 160px;
+}
+
+/* Until it loads, an image keeps its own shape, or most of a screen when that is unknown. */
+.gallery.is-feed .card:not(.is-loaded) .card-media {
+  min-height: 60vh;
+  aspect-ratio: var(--ratio, auto);
+}
+
+.gallery.is-feed .card:not(.is-loaded) .card-media.has-ratio {
+  min-height: 160px;
+}
+
+/* Its status stays on screen while a long one scrolls by. */
+.gallery.is-feed .card-status {
+  position: sticky;
+  top: 30vh;
+  bottom: 30vh;
 }
 
 .gallery.is-grid .card-media {
