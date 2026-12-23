@@ -21,7 +21,6 @@
   const {
     normalizeMimeType,
     resolveMediaMimeType,
-    deriveFilename,
     ensureTypedBlob
   } = globalThis.CTLMedia;
 
@@ -32,7 +31,6 @@
   const MAX_FALLBACK_URLS = 2000;
   const MAX_BLOCKED_PER_TAB = 500;
   const MAX_TRACKED_REQUESTS = 2000;
-  const MAX_VIEWER_SESSIONS = 10;
   // "media" covers <video>/<audio>; the filter only ever blocks the video ones.
   const BLOCKABLE_TYPES = ["image", "imageset", "media"];
   // Tapped videos up to this size are downloaded whole and cached like images; larger ones
@@ -62,8 +60,6 @@
   const pendingFetchReferrers = new Map(); // url -> { referrer, count }
   const redirectFetchReferrers = new Map(); // requestId -> referrer
   const inFlightCachedFetches = new Map(); // url -> Promise<FetchResult>
-  const viewerSessions = new Map(); // sessionId -> ViewerSession
-  const viewerTabToSessionId = new Map(); // viewerTabId -> sessionId
 
   let referrerListenerAttached = false;
   let blockingListenersAttached = false;
@@ -174,26 +170,12 @@
 
     const typedBlob = ensureTypedBlob(blob, mimeType);
     const contentType = mimeType || normalizeMimeType(opts.headerType) || blob.type || "";
-    const headerChanged = Boolean(mimeType && mimeType !== (opts.headerType || ""));
-    const filename =
-      opts.filename && !opts.contentDisposition && !headerChanged
-        ? opts.filename
-        : deriveFilename({
-            url,
-            finalUrl,
-            contentDisposition: opts.contentDisposition || "",
-            mimeType: contentType
-          });
 
     return {
       blob: typedBlob,
       contentType,
-      filename,
       finalUrl,
-      needsPersist:
-        typedBlob !== blob ||
-        contentType !== (opts.headerType || "") ||
-        filename !== (opts.filename || "")
+      needsPersist: typedBlob !== blob || contentType !== (opts.headerType || "")
     };
   }
 
@@ -213,7 +195,6 @@
 
     const normalized = await normalizeMediaBlob(url, record.blob, {
       headerType: record.contentType || "",
-      filename: record.filename || "",
       finalUrl: record.finalUrl || url
     });
 
@@ -224,7 +205,6 @@
       try {
         record.blob = normalized.blob;
         record.contentType = normalized.contentType;
-        record.filename = normalized.filename;
         record.finalUrl = normalized.finalUrl;
         if (staleTouch) record.lastAccessed = Date.now();
         db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).put(record);
@@ -236,8 +216,7 @@
     return {
       blob: normalized.blob,
       size: Number(record.size || normalized.blob.size) || 0,
-      contentType: normalized.contentType,
-      filename: normalized.filename
+      contentType: normalized.contentType
     };
   }
 
@@ -266,7 +245,7 @@
     };
   }
 
-  async function saveImageToCache(url, blob, contentType, meta) {
+  async function saveImageToCache(url, blob, contentType, finalUrl) {
     const size = Number(blob.size) || 0;
     // Making room for a file bigger than the whole cache would empty it for nothing.
     if (size > cacheLimitBytes()) return;
@@ -279,8 +258,7 @@
         blob,
         size,
         contentType: contentType || blob.type || "",
-        filename: (meta && meta.filename) || "",
-        finalUrl: (meta && meta.finalUrl) || "",
+        finalUrl: finalUrl || "",
         lastAccessed: Date.now()
       });
       tx.oncomplete = () => {
@@ -650,11 +628,6 @@
     badgeTextByTab.delete(tabId);
     pendingBadgeTabs.delete(tabId);
     pendingBlockedNotices.delete(tabId);
-    const sessionId = viewerTabToSessionId.get(tabId);
-    if (sessionId) {
-      viewerTabToSessionId.delete(tabId);
-      viewerSessions.delete(sessionId);
-    }
   });
 
   // Track top-level navigation early (before image requests start).
@@ -913,7 +886,6 @@
         }
       }
 
-      const contentDisposition = response.headers.get("content-disposition") || "";
       const finalUrl = response.url || url;
       const rawBlob = await response.blob();
       if (!rawBlob || rawBlob.size === 0) {
@@ -926,7 +898,6 @@
 
       const normalized = await normalizeMediaBlob(url, rawBlob, {
         headerType: contentType,
-        contentDisposition,
         finalUrl
       });
 
@@ -935,7 +906,6 @@
         blob: normalized.blob,
         size: normalized.blob.size,
         contentType: normalized.contentType,
-        filename: normalized.filename,
         finalUrl,
         fromCache: false
       };
@@ -968,7 +938,6 @@
         blob: cached.blob,
         size: cached.size,
         contentType: cached.contentType,
-        filename: cached.filename,
         fromCache: true
       };
     }
@@ -985,10 +954,7 @@
       const res = await performNetworkFetch(url, referrer, maxBytes);
       if (res && res.ok && res.blob) {
         try {
-          await saveImageToCache(url, res.blob, res.contentType, {
-            filename: res.filename,
-            finalUrl: res.finalUrl
-          });
+          await saveImageToCache(url, res.blob, res.contentType, res.finalUrl);
         } catch (_) {
           // Still return the fetched blob even if IndexedDB quota/storage fails.
         }
@@ -1002,44 +968,6 @@
     } finally {
       inFlightCachedFetches.delete(url);
     }
-  }
-
-  function makeSessionId() {
-    try {
-      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-        return crypto.randomUUID();
-      }
-    } catch (_) {}
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
-  function isExtensionSender(sender) {
-    return Boolean(sender && typeof sender.url === "string" && sender.url.startsWith(EXT_ORIGIN_PREFIX));
-  }
-
-  function storeViewerSession(session) {
-    while (viewerSessions.size >= MAX_VIEWER_SESSIONS) {
-      const oldest = viewerSessions.keys().next().value;
-      if (oldest === undefined) break;
-      viewerSessions.delete(oldest);
-      for (const [tabId, sid] of viewerTabToSessionId.entries()) {
-        if (sid === oldest) viewerTabToSessionId.delete(tabId);
-      }
-    }
-    const id = makeSessionId();
-    viewerSessions.set(id, session);
-    return id;
-  }
-
-  async function openViewerTab(url, windowId) {
-    if (typeof windowId === "number" && windowId >= 0) {
-      try {
-        return await browser.tabs.create({ url, windowId });
-      } catch (_) {}
-    }
-    return browser.tabs.create({ url });
   }
 
   browser.runtime.onMessage.addListener((message, sender) => {
@@ -1064,8 +992,7 @@
             globalEnabled: settings.enabled,
             whitelisted,
             host,
-            maxAllowedSizeKB: settings.maxAllowedSizeKB,
-            showViewAllButton: settings.showViewAllButton
+            maxAllowedSizeKB: settings.maxAllowedSizeKB
           };
         }
 
@@ -1089,8 +1016,7 @@
                   url: candidate,
                   blob: cached.blob,
                   sizeBytes: cached.size,
-                  contentType: cached.contentType,
-                  filename: cached.filename
+                  contentType: cached.contentType
                 };
               }
             }
@@ -1252,157 +1178,6 @@
         case "CLEAR_CACHE": {
           const stats = await clearCache();
           return { ok: true, cacheStats: stats };
-        }
-
-        case "OPEN_VIEWER_FOR_TAB": {
-          // The popup names a tab; the button on a page can only open that page's own images.
-          const fromPopup = isExtensionSender(sender);
-          if (!fromPopup && (!sender || sender.frameId !== 0)) {
-            return { ok: false, error: "Forbidden" };
-          }
-          const requestedTabId = fromPopup ? message.tabId : tabId;
-          const targetTabId = typeof requestedTabId === "number" ? requestedTabId : -1;
-          if (targetTabId < 0) return { ok: false, error: "Invalid tab" };
-
-          let collected = null;
-          try {
-            collected = await browser.tabs.sendMessage(
-              targetTabId,
-              { type: "COLLECT_IMAGES" },
-              { frameId: 0 }
-            );
-          } catch (_) {
-            return { ok: false, error: "unreachable" };
-          }
-
-          const rawItems = collected && Array.isArray(collected.items) ? collected.items : [];
-          if (rawItems.length === 0) {
-            return { ok: false, empty: true };
-          }
-
-          const tabMap = blockedByTab.get(targetTabId) || null;
-          const itemsByUrl = new Map();
-          const items = [];
-          for (const raw of rawItems) {
-            if (!raw || typeof raw.url !== "string" || !/^https?:\/\//i.test(raw.url)) continue;
-            if (itemsByUrl.has(raw.url)) continue;
-            const blockedMeta = tabMap ? tabMap.get(raw.url) : null;
-            const isCached = cachedUrls.has(raw.url);
-            const sizeBytes =
-              typeof raw.sizeBytes === "number" && raw.sizeBytes >= 0
-                ? raw.sizeBytes
-                : blockedMeta && typeof blockedMeta.sizeBytes === "number"
-                  ? blockedMeta.sizeBytes
-                  : isCached
-                    ? cachedUrls.get(raw.url) ?? null
-                    : null;
-            const item = {
-              url: raw.url,
-              alt: typeof raw.alt === "string" ? raw.alt : "",
-              width: typeof raw.width === "number" && raw.width > 0 ? raw.width : null,
-              height: typeof raw.height === "number" && raw.height > 0 ? raw.height : null,
-              sizeBytes,
-              contentType: raw.contentType || (blockedMeta && blockedMeta.contentType) || "",
-              filename: typeof raw.filename === "string" ? raw.filename : "",
-              isBlocked: Boolean(raw.isBlocked || blockedMeta),
-              isCached,
-              isLazy: Boolean(raw.isLazy),
-              isSmall: Boolean(raw.isSmall)
-            };
-            itemsByUrl.set(item.url, item);
-            items.push(item);
-          }
-
-          if (items.length === 0) {
-            return { ok: false, empty: true };
-          }
-
-          let tabIncognito = Boolean(message.incognito || isIncognito);
-          let windowId = typeof message.windowId === "number" ? message.windowId : undefined;
-          try {
-            const tab = await browser.tabs.get(targetTabId);
-            if (tab) {
-              tabIncognito = tabIncognito || Boolean(tab.incognito);
-              if (typeof tab.windowId === "number") windowId = tab.windowId;
-            }
-          } catch (_) {}
-
-          const pageUrl = (collected && collected.url) || message.pageUrl || "";
-          const pageTitle = (collected && collected.title) || message.pageTitle || "";
-          const sessionId = storeViewerSession({
-            sourceTabId: targetTabId,
-            pageUrl,
-            pageTitle,
-            incognito: tabIncognito,
-            items,
-            itemsByUrl,
-            createdAt: Date.now()
-          });
-
-          const viewerUrl = browser.runtime.getURL(
-            `viewer/viewer.html?id=${encodeURIComponent(sessionId)}`
-          );
-          const created = await openViewerTab(viewerUrl, windowId);
-          if (created && typeof created.id === "number") {
-            viewerTabToSessionId.set(created.id, sessionId);
-          }
-          return { ok: true, count: items.length };
-        }
-
-        case "GET_VIEWER_SESSION": {
-          if (!isExtensionSender(sender)) return { ok: false, error: "Forbidden" };
-          const session = viewerSessions.get(message.sessionId);
-          if (!session) return { ok: false, error: "not_found" };
-          return {
-            ok: true,
-            pageUrl: session.pageUrl,
-            pageTitle: session.pageTitle,
-            incognito: session.incognito,
-            items: session.items
-          };
-        }
-
-        case "FETCH_VIEWER_IMAGE": {
-          if (!isExtensionSender(sender)) return { ok: false, error: "Forbidden" };
-          const session = viewerSessions.get(message.sessionId);
-          if (!session) return { ok: false, error: "not_found" };
-          const item = session.itemsByUrl.get(message.url);
-          if (!item) return { ok: false, error: "Unknown URL" };
-
-          const viewerIncognito = Boolean(isIncognito || session.incognito);
-          const cached = await getCachedImage(item.url, { touch: !viewerIncognito });
-          if (cached && cached.blob) {
-            return {
-              ok: true,
-              blob: cached.blob,
-              size: cached.size,
-              contentType: cached.contentType,
-              filename: cached.filename,
-              fromCache: true
-            };
-          }
-
-          if (item.isBlocked && !viewerIncognito) {
-            return fetchAndCacheImage(item.url, session.pageUrl, { incognito: false });
-          }
-
-          const res = await performNetworkFetch(item.url, session.pageUrl, 0);
-          if (
-            res &&
-            res.ok &&
-            res.blob &&
-            !viewerIncognito &&
-            item.isLazy &&
-            (settings.maxAllowedSizeKB === 0 || res.size > settings.maxAllowedSizeKB * 1024)
-          ) {
-            try {
-              await saveImageToCache(item.url, res.blob, res.contentType, {
-                filename: res.filename,
-                finalUrl: res.finalUrl
-              });
-            } catch (_) {}
-          }
-          return res;
         }
 
         case "CLEAR_FALLBACK_URLS": {

@@ -18,15 +18,17 @@ Works on Firefox for desktop and Android.
 
 Heads-up: video players that stream in small pieces, like most big video sites, aren't held back. Large background images are, so add a site to "Sites that always load" if it needs them.
 
-## Release notes — 1.1.5
+## Release notes — 1.1.6
 
-• Fixed tall images stretching their square in the grid view of "View all images" and leaving gaps in the row.
+• New button under "Tap to load image": "Load all images on this page". One tap loads them all right where you are, including images that only appear as you scroll. Videos still wait for their own tap.
+• "Tap to load image" is now bigger and easier to spot.
+• Removed the "View all images" gallery, its floating button and its setting. The new button replaces them.
 
 ## Screenshot captions
 
 1. 01-held-back.jpg — Big images and videos wait for you.
 2. 02-tap-to-load.jpg — Tap to load just the one you want.
-3. 03-view-all.jpg — See every image on the page in one place.
+3. 03-load-all.jpg — One tap loads every image on the page, right where you are.
 4. 04-android.jpg — On Firefox for Android, light or dark.
 5. 05-settings.jpg — Settings save as you go.
 

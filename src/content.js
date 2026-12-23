@@ -8,7 +8,7 @@
     isHostWhitelisted,
     formatBytes
   } = globalThis.CTLSettings;
-  const { parseSrcsetUrls, largestSrcsetUrl, lazySourceUrls } = globalThis.CTLFilter;
+  const { parseSrcsetUrls, lazySourceUrls } = globalThis.CTLFilter;
   const { t } = globalThis.CTLI18n;
   const PH = globalThis.CTLPlaceholder;
 
@@ -27,7 +27,6 @@
   const ORIG_POSTER_ATTR = "data-ctl-orig-poster";
   const ORIG_CONTROLS_ATTR = "data-ctl-orig-controls";
   const SIZING_ATTR = "data-ctl-sizing";
-  const VIEW_ALL_ATTR = "data-ctl-view-all";
   const NONE = "__NONE__";
   const STYLE_ID = "ctl-click-to-load-style";
   const AR_PROP = "--ctl-ar";
@@ -42,13 +41,9 @@
   let pageHost = extractHostname(document.location ? document.location.href : "");
   const createdObjectUrls = new Set();
   const objectUrlByElement = new WeakMap();
-  const loadedMetaByElement = new WeakMap(); // element -> { url, contentType, sizeBytes, filename }
   const inFlightChecks = new WeakSet();
   const placeholders = new WeakMap(); // element -> placeholder state
   let resizeObserver = null;
-  let viewAllAllowed = false; // the setting, once the background has answered
-  let viewAllWanted = false; // this page has had an image held back
-  let viewAllHost = null;
 
   function injectStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -149,7 +144,6 @@
 
   function revokeObjectUrlFor(el) {
     if (!el) return;
-    loadedMetaByElement.delete(el);
     const prev = objectUrlByElement.get(el);
     if (!prev) return;
     objectUrlByElement.delete(el);
@@ -168,20 +162,11 @@
     }
   }
 
-  function createObjectUrlFor(el, blob, meta) {
+  function createObjectUrlFor(el, blob, contentType) {
     revokeObjectUrlFor(el);
-    const typedBlob = ensureBlobType(blob, meta && meta.contentType);
-    const objectUrl = URL.createObjectURL(typedBlob);
+    const objectUrl = URL.createObjectURL(ensureBlobType(blob, contentType));
     createdObjectUrls.add(objectUrl);
     objectUrlByElement.set(el, objectUrl);
-    if (meta && meta.url) {
-      loadedMetaByElement.set(el, {
-        url: meta.url,
-        contentType: meta.contentType || typedBlob.type || "",
-        sizeBytes: typeof meta.sizeBytes === "number" ? meta.sizeBytes : typedBlob.size || null,
-        filename: meta.filename || ""
-      });
-    }
     return objectUrl;
   }
 
@@ -360,7 +345,9 @@
       short: size || format,
       action: t(ph.kind === "video" ? "phTapVideo" : "phTapImage"),
       loading: t("phLoading"),
-      retry: t("phRetry")
+      retry: t("phRetry"),
+      all: t("phAllImages"),
+      allShort: t("phAllImagesShort")
     };
   }
 
@@ -404,7 +391,7 @@
     }
     const box = ph.box || { w: ph.intrinsic.width, h: ph.intrinsic.height };
     const viewportHeight = visibleHeight();
-    const url = PH.buildPlaceholderDataUrl({
+    const { url, allAreas } = PH.buildPlaceholder({
       kind: ph.kind,
       state: ph.state,
       dark: ph.dark,
@@ -415,7 +402,7 @@
       viewportHeight,
       text: placeholderLabels(ph)
     });
-    ph.rendered = { w: box.w, h: box.h, viewportHeight };
+    ph.rendered = { w: box.w, h: box.h, viewportHeight, allAreas };
     if (current !== url) el.setAttribute(attr, url);
   }
 
@@ -609,7 +596,7 @@
       contentType,
       state: state || "blocked"
     });
-    wantViewAllButton();
+    if (state !== "error") loadIfAllWanted(img, targetUrl);
   }
 
   // `temporary` is for a download that failed for now (offline, server busy): the URL is let
@@ -657,11 +644,11 @@
     }
   }
 
-  function applyBlobWithFallback(img, blob, candidateUrls, meta) {
+  function applyBlobWithFallback(img, blob, candidateUrls, contentType) {
     saveOriginalAttributes(img);
     disablePictureSources(img);
 
-    const objectUrl = createObjectUrlFor(img, blob, meta);
+    const objectUrl = createObjectUrlFor(img, blob, contentType);
     const isCurrent = () => img.getAttribute("src") === objectUrl;
 
     const onLoad = () => {
@@ -692,7 +679,6 @@
     img.setAttribute(LOADING_ATTR, "true");
     img.removeAttribute("srcset");
     img.src = objectUrl;
-    wantViewAllButton();
   }
 
   async function loadBlockedImage(img) {
@@ -713,12 +699,7 @@
       });
 
       if (res && res.ok && res.blob) {
-        applyBlobWithFallback(img, res.blob, candidateUrls, {
-          url: targetUrl,
-          contentType: res.contentType,
-          sizeBytes: res.size,
-          filename: res.filename
-        });
+        applyBlobWithFallback(img, res.blob, candidateUrls, res.contentType);
         return;
       }
 
@@ -732,6 +713,82 @@
 
     img.removeAttribute(LOADING_ATTR);
     setPlaceholderState(img, "error");
+  }
+
+  // ---------------------------------------------------------------------------
+  // "All images" button on a placeholder
+  //
+  // Loads every held-back image of this document in place, so a page of consecutive images
+  // takes one tap. Images that only turn up later, as lazy loaders do while scrolling, follow
+  // on their own until the page moves on to another address.
+  // ---------------------------------------------------------------------------
+
+  const QUEUE_PARALLEL = 4;
+  const imageQueue = new Set();
+  let queueWorkers = 0;
+  let allImagesPage = ""; // address of the page the button was tapped on
+  const autoLoadedUrls = new WeakMap(); // img -> URLs loaded without their own tap
+
+  // Without the in-page anchor, but with the "#/route" some single-page apps use.
+  function pageAddress() {
+    return document.location.href.replace(/#(?![!/]).*$/, "");
+  }
+
+  function isAllImagesTap(img, e) {
+    const ph = placeholders.get(img);
+    const drawn = ph && !ph.plain ? ph.rendered : null;
+    if (!drawn || drawn.allAreas.length === 0 || !e.isTrusted) return false;
+
+    // The drawing fills the content box; the rect also covers border, padding and transforms.
+    const rect = img.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return false;
+    const cs = getComputedStyle(img);
+    const edge = (side) =>
+      (parseFloat(cs[`border${side}Width`]) || 0) + (parseFloat(cs[`padding${side}`]) || 0);
+    const contentWidth = img.offsetWidth - edge("Left") - edge("Right");
+    const contentHeight = img.offsetHeight - edge("Top") - edge("Bottom");
+    if (contentWidth < 1 || contentHeight < 1) return false;
+    const left = ((e.clientX - rect.left) * img.offsetWidth) / rect.width - edge("Left");
+    const top = ((e.clientY - rect.top) * img.offsetHeight) / rect.height - edge("Top");
+    const x = (left * drawn.w) / contentWidth;
+    const y = (top * drawn.h) / contentHeight;
+    return drawn.allAreas.some((a) => x >= a.left && x <= a.right && y >= a.top && y <= a.bottom);
+  }
+
+  function loadAllImages(tapped) {
+    allImagesPage = pageAddress();
+    const imgs = Array.from(document.querySelectorAll(`img[${BLOCKED_ATTR}="true"]`));
+    // From the tapped image down, where the reading goes on; then the ones above it.
+    const start = Math.max(0, imgs.indexOf(tapped));
+    for (const img of imgs.slice(start).concat(imgs.slice(0, start))) queueImageLoad(img);
+  }
+
+  // Once per image and URL: one that ends up held back again must not load in a loop.
+  function loadIfAllWanted(img, url) {
+    if (allImagesPage !== pageAddress()) return;
+    let urls = autoLoadedUrls.get(img);
+    if (!urls) autoLoadedUrls.set(img, (urls = new Set()));
+    if (urls.has(url)) return;
+    urls.add(url);
+    queueImageLoad(img);
+  }
+
+  function queueImageLoad(img) {
+    if (img.getAttribute(LOADING_ATTR) === "true") return;
+    setPlaceholderState(img, "loading");
+    imageQueue.add(img);
+    if (queueWorkers < QUEUE_PARALLEL) runImageQueue();
+  }
+
+  async function runImageQueue() {
+    queueWorkers++;
+    // Whoever just marked the image as held back may still be recording its original URL.
+    await null;
+    for (const img of imageQueue) {
+      imageQueue.delete(img);
+      if (img.getAttribute(BLOCKED_ATTR) === "true") await loadBlockedImage(img).catch(() => {});
+    }
+    queueWorkers--;
   }
 
   async function inspectFailedImage(img, fromErrorEvent) {
@@ -756,12 +813,7 @@
 
       if (res && res.blocked) {
         if (res.reason === "cached" && res.blob) {
-          applyBlobWithFallback(img, res.blob, candidateUrls, {
-            url: res.url || candidateUrls[0],
-            contentType: res.contentType,
-            sizeBytes: res.sizeBytes,
-            filename: res.filename
-          });
+          applyBlobWithFallback(img, res.blob, candidateUrls, res.contentType);
         } else {
           markImageBlocked(img, res.url || candidateUrls[0], res.sizeBytes, res.contentType);
         }
@@ -815,12 +867,7 @@
 
       const target = res.url || lazyUrl;
       if (res.reason === "cached" && res.blob) {
-        applyBlobWithFallback(img, res.blob, [target], {
-          url: target,
-          contentType: res.contentType,
-          sizeBytes: res.sizeBytes,
-          filename: res.filename
-        });
+        applyBlobWithFallback(img, res.blob, [target], res.contentType);
       } else {
         markImageBlocked(img, target, res.sizeBytes, res.contentType);
       }
@@ -1038,9 +1085,9 @@
     if (autoplay) playQuietly(video);
   }
 
-  function applyBlobToVideo(video, blob, candidateUrls, userInitiated, autoplay, meta) {
+  function applyBlobToVideo(video, blob, candidateUrls, userInitiated, autoplay, contentType) {
     saveOriginalAttributes(video);
-    const objectUrl = createObjectUrlFor(video, blob, meta);
+    const objectUrl = createObjectUrlFor(video, blob, contentType);
     const isCurrent = () => video.getAttribute("src") === objectUrl;
 
     const onReady = () => {
@@ -1102,12 +1149,7 @@
       });
 
       if (res && res.ok && res.blob) {
-        applyBlobToVideo(video, res.blob, candidateUrls, true, autoplay, {
-          url: targetUrl,
-          contentType: res.contentType,
-          sizeBytes: res.size,
-          filename: res.filename
-        });
+        applyBlobToVideo(video, res.blob, candidateUrls, true, autoplay, res.contentType);
         return;
       }
 
@@ -1156,12 +1198,7 @@
         if (media.tagName === "AUDIO") {
           await releaseBlockedAudio(media, candidateUrls);
         } else if (res.reason === "cached" && res.blob) {
-          applyBlobToVideo(media, res.blob, candidateUrls, false, false, {
-            url: res.url || candidateUrls[0],
-            contentType: res.contentType,
-            sizeBytes: res.sizeBytes,
-            filename: res.filename
-          });
+          applyBlobToVideo(media, res.blob, candidateUrls, false, false, res.contentType);
         } else {
           markVideoBlocked(media, res.url || candidateUrls[0], res.sizeBytes, res.contentType);
           // A player with preload="none" only asks for the file when its play button is
@@ -1295,6 +1332,8 @@
 
       if (el.tagName === "VIDEO") {
         loadBlockedVideo(el);
+      } else if (isAllImagesTap(el, e)) {
+        loadAllImages(el);
       } else {
         loadBlockedImage(el);
       }
@@ -1327,6 +1366,10 @@
     scanAlreadyFailedMedia();
   }
 
+  // Firefox runs a fresh copy of this script in open tabs after an update; up to 1.1.5 the page
+  // had a floating button that nothing answers any more.
+  document.querySelectorAll("[data-ctl-view-all]").forEach((el) => el.remove());
+
   // Query initial page state (enabled + whitelist) from background.
   browser.runtime
     .sendMessage({ type: "GET_PAGE_STATE" })
@@ -1336,8 +1379,6 @@
       if (typeof state.enabled === "boolean") {
         pageActive = state.enabled;
       }
-      viewAllAllowed = state.showViewAllButton === true;
-      syncViewAllButton();
     })
     .catch(() => {});
 
@@ -1347,8 +1388,6 @@
       if (area !== "local" || !changes[SETTINGS_KEY] || !changes[SETTINGS_KEY].newValue) return;
       const next = normalizeSettings(changes[SETTINGS_KEY].newValue);
       pageActive = next.enabled && !isHostWhitelisted(pageHost, next.whitelistedHosts);
-      viewAllAllowed = next.showViewAllButton;
-      syncViewAllButton();
     });
   }
 
@@ -1387,250 +1426,13 @@
     return { images: imgs.length, videos: videos.length, urls };
   }
 
-  function pickLargestSrcsetUrl(srcset) {
-    return largestSrcsetUrl(srcset, document.baseURI);
-  }
-
-  function bestPictureSourceUrl(img, isBlocked) {
-    const parent = img.parentElement;
-    if (!parent || parent.tagName !== "PICTURE") return "";
-    const sources = parent.querySelectorAll("source");
-    for (const source of sources) {
-      const sSrcset =
-        source.getAttribute("srcset") ||
-        (isBlocked ? source.getAttribute(ORIG_SOURCE_SRCSET_ATTR) : "");
-      const picked = pickLargestSrcsetUrl(sSrcset);
-      if (picked) return picked;
-    }
-    return "";
-  }
-
-  function readOriginalAlt(img) {
-    if (img.hasAttribute(ORIG_ALT_ATTR)) {
-      const v = img.getAttribute(ORIG_ALT_ATTR);
-      return v === NONE ? "" : v || "";
-    }
-    return img.getAttribute("alt") || "";
-  }
-
-  function readLazySrcsetUrl(img) {
-    for (let i = 0; i < img.attributes.length; i++) {
-      const attr = img.attributes[i];
-      const name = String((attr && attr.name) || "").toLowerCase();
-      if (!name.startsWith("data-") || name.startsWith("data-ctl-")) continue;
-      if ((name === "data-srcset" || name.includes("lazy")) && name.endsWith("srcset")) {
-        const best = pickLargestSrcsetUrl(attr.value);
-        if (best) return best;
-      }
-    }
-    return "";
-  }
-
-  function collectImagesInDocument() {
-    const items = [];
-    const byUrl = new Map();
-
-    document.querySelectorAll("img").forEach((img) => {
-      const isBlocked = img.getAttribute(BLOCKED_ATTR) === "true";
-      const ph = placeholders.get(img) || null;
-      const loadedMeta = loadedMetaByElement.get(img) || null;
-      const rawSrc = img.getAttribute("src") || "";
-      const liveSrc = img.currentSrc || rawSrc;
-      const lazyUrls = lazySourceUrls(img.attributes, document.baseURI);
-      const lazyBest = readLazySrcsetUrl(img) || lazyUrls[0] || "";
-      const isPlaceholderLive = PH.isPlaceholderUrl(rawSrc) || PH.isPlaceholderUrl(liveSrc);
-
-      let url = "";
-      let isLazy = false;
-
-      if (isBlocked) {
-        url =
-          resolveHttpUrl(img.dataset && img.dataset.ctlUrl) ||
-          resolveHttpUrl(img.getAttribute(ORIG_SRC_ATTR)) ||
-          pickLargestSrcsetUrl(img.getAttribute(ORIG_SRCSET_ATTR)) ||
-          bestPictureSourceUrl(img, true) ||
-          lazyBest ||
-          extractCandidateUrls(img)[0] ||
-          "";
-      } else if (loadedMeta && loadedMeta.url) {
-        url = loadedMeta.url;
-      } else if (lazyBest) {
-        url = lazyBest;
-        const liveResolved = !isPlaceholderLive ? resolveHttpUrl(liveSrc) : "";
-        isLazy = liveResolved !== lazyBest;
-      } else {
-        const srcsetBest = pickLargestSrcsetUrl(img.getAttribute("srcset"));
-        const pictureBest = bestPictureSourceUrl(img, false);
-        url =
-          pictureBest ||
-          srcsetBest ||
-          (!isPlaceholderLive ? resolveHttpUrl(liveSrc) : "") ||
-          (!isPlaceholderLive ? resolveHttpUrl(rawSrc) : "") ||
-          "";
-      }
-
-      if (!url) return;
-
-      const declared = readDeclaredSize(img);
-      const hasRealNatural = !isBlocked && !isPlaceholderLive && img.complete && img.naturalWidth > 0;
-      const width = hasRealNatural ? img.naturalWidth : declared.width;
-      const height = hasRealNatural ? img.naturalHeight : declared.height;
-      const isSmall = Boolean(
-        !isBlocked && !isLazy && !loadedMeta && width && height && width <= 64 && height <= 64
-      );
-      const sizeBytes =
-        (loadedMeta && typeof loadedMeta.sizeBytes === "number" ? loadedMeta.sizeBytes : null) ??
-        (ph && typeof ph.sizeBytes === "number" ? ph.sizeBytes : null) ??
-        (img.dataset && img.dataset.ctlSize ? Number(img.dataset.ctlSize) || null : null);
-      const contentType =
-        (loadedMeta && loadedMeta.contentType) || (ph && ph.contentType) || "";
-      const filename = (loadedMeta && loadedMeta.filename) || "";
-      const alt = readOriginalAlt(img);
-
-      const existing = byUrl.get(url);
-      if (existing) {
-        if (existing.sizeBytes === null && sizeBytes !== null) existing.sizeBytes = sizeBytes;
-        if (!existing.contentType && contentType) existing.contentType = contentType;
-        if (!existing.filename && filename) existing.filename = filename;
-        if (!existing.alt && alt) existing.alt = alt;
-        if (!existing.width && width) existing.width = width;
-        if (!existing.height && height) existing.height = height;
-        if (isBlocked) existing.isBlocked = true;
-        if (!isSmall) existing.isSmall = false;
-        return;
-      }
-
-      const item = {
-        url,
-        alt,
-        width: width || null,
-        height: height || null,
-        sizeBytes,
-        contentType,
-        filename,
-        isBlocked,
-        isLazy,
-        isSmall
-      };
-      byUrl.set(url, item);
-      items.push(item);
-    });
-
-    return {
-      url: document.location ? document.location.href : "",
-      title: document.title || "",
-      items
-    };
-  }
-
-  // ---------------------------------------------------------------------------
-  // "View all images" button on the page
-  //
-  // Shown in the top document once an image there was held back (or came from the cache). It
-  // lives in a closed shadow root outside <body>, so page styles and scripts leave it alone.
-  // ---------------------------------------------------------------------------
-
-  function wantViewAllButton() {
-    viewAllWanted = true;
-    syncViewAllButton();
-  }
-
-  function syncViewAllButton() {
-    if (window !== window.top) return;
-    if (!viewAllAllowed || !viewAllWanted || !pageActive) {
-      if (viewAllHost) viewAllHost.remove();
-      return;
-    }
-    const root = document.documentElement;
-    if (document.readyState === "loading" || !(root instanceof HTMLElement)) return;
-    if (!viewAllHost) {
-      // Firefox runs a fresh copy of this script in open tabs after an update.
-      document.querySelectorAll(`[${VIEW_ALL_ATTR}]`).forEach((el) => el.remove());
-      viewAllHost = buildViewAllButton();
-    }
-    if (!viewAllHost.isConnected) root.appendChild(viewAllHost);
-  }
-
-  function buildViewAllButton() {
-    const host = document.createElement("div");
-    host.setAttribute(VIEW_ALL_ATTR, "true");
-    for (const [name, value] of [
-      ["all", "initial"],
-      ["position", "fixed"],
-      ["left", "12px"],
-      // Clears the tab bars many mobile sites pin to the bottom.
-      ["bottom", "calc(72px + env(safe-area-inset-bottom, 0px))"],
-      ["z-index", "2147483646"]
-    ]) {
-      host.style.setProperty(name, value, "important");
-    }
-
-    const pal = PH.PALETTES.light;
-    const style = document.createElement("style");
-    style.textContent = `
-      button {
-        min-height: 40px;
-        max-width: calc(100vw - 24px);
-        padding: 8px 16px;
-        border: 1px solid rgba(255, 255, 255, 0.55);
-        border-radius: 20px;
-        background: ${pal.accent};
-        color: #ffffff;
-        font: 600 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-        cursor: pointer;
-      }
-      button:hover:not(:disabled) { background: #2f5478; }
-      button:focus-visible { outline: 2px solid ${pal.accent}; outline-offset: 2px; }
-      button:disabled { cursor: default; }
-      @media print { button { display: none; } }
-    `;
-
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = t("popupViewAll");
-    button.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (e.isTrusted) openViewAll(button);
-    });
-
-    host.attachShadow({ mode: "closed" }).append(style, button);
-    return host;
-  }
-
-  async function openViewAll(button) {
-    button.disabled = true;
-    let problem = "";
-    try {
-      const res = await browser.runtime.sendMessage({ type: "OPEN_VIEWER_FOR_TAB" });
-      if (!res || !res.ok) problem = res && res.empty ? "viewerEmptyShort" : "popupReloadToRetry";
-    } catch (_) {
-      problem = "popupReloadToRetry";
-    }
-    if (problem) {
-      button.textContent = t(problem);
-      await new Promise((resolve) => setTimeout(resolve, 1800));
-      button.textContent = t("popupViewAll");
-    }
-    button.disabled = false;
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", syncViewAllButton, { once: true });
-  }
-
-  // Handle commands from Popup ("Load all images on this page", "View all images").
+  // Handle commands from Popup ("Load all images on this page").
   browser.runtime.onMessage.addListener((message) => {
     if (!message || typeof message.type !== "string") return undefined;
 
     if (message.type === "URLS_BLOCKED") {
       onUrlsBlocked(message.urls);
       return undefined;
-    }
-
-    if (message.type === "COLLECT_IMAGES") {
-      if (window !== window.top) return undefined;
-      return Promise.resolve(collectImagesInDocument());
     }
 
     if (message.type === "LOAD_ALL_IMAGES") {

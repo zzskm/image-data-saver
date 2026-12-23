@@ -12,8 +12,7 @@ Small thumbnails load as usual. Big images and videos wait for a tap, then stay 
 - **Small files load, big ones wait.** Anything up to your limit (50 KB by default) loads normally. Bigger images and videos show their size, like "1.8 MB · JPG", and load when you tap.
 - **The page keeps its shape.** Placeholders use the size the page gives, or a square (16:9 for videos) when it gives none. They follow light and dark pages.
 - **Load once, keep it.** Whatever you tap is cached on your device and opens next time with no data.
-- **Whole page in one tap.** The toolbar popup shows how much the page is holding back and loads it all. Videos never autoplay.
-- **View all images.** A button on the page (or in the popup) opens every image in a scroll or grid view, with full-size view and save. The page button can be turned off in Settings.
+- **Whole page in one tap.** "Load all images on this page", right under the tap label of each held-back image, loads them all in place, including the ones that only appear as you scroll. The toolbar popup shows how much the page is holding back and loads it all, videos too. Videos never autoplay.
 - **Your rules.** Pause, always-load sites, a size limit, and thumbnail address patterns under Advanced. Settings save as you change them.
 - **English, Korean and Japanese.**
 

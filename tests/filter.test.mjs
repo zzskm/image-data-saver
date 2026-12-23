@@ -476,7 +476,7 @@ test("placeholder SVG: natural size for layout, measured box as viewBox, escaped
   assert.match(svg, /&lt;Tap &amp; load&gt;/);
   assert.doesNotMatch(svg, /<Tap/);
 
-  const url = CTLPlaceholder.buildPlaceholderDataUrl({ kind: "video", text: {} });
+  const { url } = CTLPlaceholder.buildPlaceholder({ kind: "video", text: {} });
   assert.equal(CTLPlaceholder.isPlaceholderUrl(url), true);
   assert.equal(CTLPlaceholder.isPlaceholderUrl("data:image/svg+xml,<svg/>"), false);
   assert.equal(CTLPlaceholder.isPlaceholderUrl("https://example.com/a.svg"), false);
@@ -525,15 +525,67 @@ test("tall placeholders repeat the label once per screen, never two on one scree
   assert.equal(labelYs(2000, undefined).length, 2);
 });
 
-test("largestSrcsetUrl picks the biggest http(s) candidate", () => {
-  const base = "https://a.com/p/";
-  const pick = (srcset) => CTLFilter.largestSrcsetUrl(srcset, base);
-  assert.equal(pick("s.jpg 400w, l.jpg 1600w, m.jpg 800w"), "https://a.com/p/l.jpg");
-  assert.equal(pick("a.jpg, b.jpg 2x, c.jpg 1.5x"), "https://a.com/p/b.jpg");
-  assert.equal(pick("/w_400,h_300/a.jpg 1x, /w_800,h_600/a.jpg 2x"), "https://a.com/w_800,h_600/a.jpg");
-  assert.equal(pick("data:image/png;base64,AA 3x, ok.jpg 1x"), "https://a.com/p/ok.jpg");
-  assert.equal(pick(""), "");
-  assert.equal(pick(null), "");
+test("image placeholders carry an all-images button below the tap label", () => {
+  const text = {
+    size: "1.8 MB · JPG",
+    short: "1.8 MB",
+    action: "Tap to load image",
+    loading: "Loading",
+    retry: "Retry",
+    all: "Load all images on this page",
+    allShort: "Load all"
+  };
+  const draw = (opts) => {
+    const { url, allAreas } = CTLPlaceholder.buildPlaceholder({ text, viewportHeight: 800, ...opts });
+    const svg = decodeURIComponent(url.slice(url.indexOf(",") + 1));
+    const texts = [...svg.matchAll(/<text x="[^"]*" y="([^"]+)"[^>]*>([^<]*)</g)].map((m) => ({
+      y: Number(m[1]),
+      label: m[2]
+    }));
+    return { texts, allAreas, labels: texts.map((t) => t.label) };
+  };
+
+  const full = draw({ boxWidth: 360, boxHeight: 240 });
+  assert.deepEqual(full.labels, [text.size, text.action, text.all]);
+  assert.equal(full.allAreas.length, 1);
+  const [area] = full.allAreas;
+  const yOf = (label) => full.texts.find((t) => t.label === label).y;
+  assert.ok(area.top < yOf(text.all) && yOf(text.all) < area.bottom);
+  // The single-image label above stays outside the button, whose target is finger sized.
+  assert.ok(yOf(text.action) + 6 < area.top);
+  assert.ok(area.bottom - area.top >= 44);
+  assert.ok(area.left >= 0 && area.right <= 360 && area.bottom <= 240);
+  // The single-image label is the one that stands out.
+  const { url } = CTLPlaceholder.buildPlaceholder({ text, boxWidth: 360, boxHeight: 240 });
+  const fontOf = (label) => {
+    const m = decodeURIComponent(url).match(
+      new RegExp(`font-size="(\\d+)" font-weight="(\\d+)"[^>]*>${label}<`)
+    );
+    return { size: Number(m[1]), weight: Number(m[2]) };
+  };
+  for (const other of [text.size, text.all]) {
+    assert.ok(fontOf(text.action).size > fontOf(other).size);
+    assert.ok(fontOf(text.action).weight > fontOf(other).weight);
+  }
+
+  // Narrow boxes get the short label; boxes too low for it keep the tap label alone.
+  assert.ok(draw({ boxWidth: 150, boxHeight: 200 }).labels.includes(text.allShort));
+  const low = draw({ boxWidth: 360, boxHeight: 110 });
+  assert.deepEqual(low.labels, [text.size, text.action]);
+  assert.deepEqual(low.allAreas, []);
+
+  // A failed image can still start the rest; a loading one and videos have no button.
+  assert.equal(draw({ boxWidth: 360, boxHeight: 240, state: "error" }).allAreas.length, 1);
+  assert.equal(draw({ boxWidth: 360, boxHeight: 240, state: "loading" }).allAreas.length, 0);
+  assert.equal(draw({ boxWidth: 360, boxHeight: 240, kind: "video" }).allAreas.length, 0);
+
+  // Tall images repeat the button with the label, still never two on one screen.
+  const tall = draw({ boxWidth: 360, boxHeight: 4000 });
+  assert.equal(tall.allAreas.length, tall.labels.filter((l) => l === text.action).length);
+  assert.ok(tall.allAreas.length > 1);
+  for (let i = 1; i < tall.allAreas.length; i++) {
+    assert.ok(tall.allAreas[i].top - tall.allAreas[i - 1].top > 800);
+  }
 });
 
 test("referrerFor sends the full page address only to the page's own site", () => {
@@ -546,11 +598,6 @@ test("referrerFor sends the full page address only to the page's own site", () =
   assert.equal(referrerFor("http://cdn.net/i.jpg", "http://news.com/x"), "http://news.com/");
   assert.equal(referrerFor("https://cdn.net/i.jpg", "about:blank"), "");
   assert.equal(referrerFor("https://cdn.net/i.jpg", ""), "");
-});
-
-test("showViewAllButton defaults to on and can be turned off", () => {
-  assert.equal(CTLSettings.normalizeSettings({}).showViewAllButton, true);
-  assert.equal(CTLSettings.normalizeSettings({ showViewAllButton: false }).showViewAllButton, false);
 });
 
 test("describeFormat and background color helpers", () => {

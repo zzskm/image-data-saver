@@ -11,7 +11,9 @@
     phTapImage: "Tap to load image",
     phTapVideo: "Tap to play video",
     phLoading: "Loading…",
-    phRetry: "Couldn't load. Tap to retry"
+    phRetry: "Couldn't load. Tap to retry",
+    phAllImages: "Load all images on this page",
+    phAllImagesShort: "Load all"
   };
 
   function t(key, substitutions) {

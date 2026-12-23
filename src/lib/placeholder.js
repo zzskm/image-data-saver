@@ -265,29 +265,52 @@
     return Array.from({ length: count }, (_, i) => first + step * i);
   }
 
-  // Icon with up to two text lines, centered (or repeated vertically on tall boxes).
-  // Returns "" when even the icon does not fit.
+  // Kept quiet, so the tap label above it stays the first thing to read.
+  const BUTTON_HEIGHT = 30;
+  const BUTTON_PADDING = 12;
+  // A tap this close around the button still counts as one on it, for a finger-sized target.
+  const BUTTON_SLOP = 8;
+
+  // The longest of the labels that fits the width, as a button.
+  function fitButton(labels, maxWidth) {
+    for (const text of labels) {
+      const size = fitFontSize(text, [12, 11], maxWidth - BUTTON_PADDING * 2);
+      if (size) return { text, size, width: estimateTextWidth(text, size) + BUTTON_PADDING * 2 };
+    }
+    return null;
+  }
+
+  function drawButton(button, cx, cy, pal) {
+    return (
+      `<rect x="${num(cx - button.width / 2)}" y="${num(cy - BUTTON_HEIGHT / 2)}" ` +
+      `width="${num(button.width)}" height="${BUTTON_HEIGHT}" rx="${BUTTON_HEIGHT / 2}" ` +
+      `fill="${pal.bg}" stroke="${pal.border}"/>` +
+      drawText(button.text, button.size, 400, pal.sub, cx, cy)
+    );
+  }
+
+  // Icon with up to two text lines and the "all images" button, centered (or repeated
+  // vertically on tall boxes). Returns "" when even the icon does not fit.
   function layoutFull(ctx) {
-    const { w, h, cx, kind, state, pal, line1, line2, viewportHeight } = ctx;
+    const { w, h, cx, kind, state, pal, lines, buttonLabels, viewportHeight } = ctx;
     const iconSize = state === "blocked" && kind === "video" ? 44 : 30;
     const maxTextWidth = w - 20;
     const rows = [{ icon: true, gap: 0, height: iconSize }];
 
-    const size1 = fitFontSize(line1, [15, 13], maxTextWidth);
-    if (size1) {
-      rows.push({ text: line1, size: size1, weight: 600, color: pal.text, gap: 10, height: Math.ceil(size1 * 1.3) });
-    }
-    const size2 = fitFontSize(line2, [12, 11], maxTextWidth);
-    if (size2) {
+    for (const { text, strong } of lines) {
+      const size = fitFontSize(text, strong ? [16, 15, 13, 12, 11] : [13, 12, 11], maxTextWidth);
+      if (!size) continue;
       rows.push({
-        text: line2,
-        size: size2,
-        weight: 400,
-        color: pal.sub,
-        gap: size1 ? 3 : 10,
-        height: Math.ceil(size2 * 1.35)
+        text,
+        size,
+        weight: strong ? 600 : 400,
+        color: strong ? pal.text : pal.sub,
+        gap: rows.length > 1 ? 3 : 10,
+        height: Math.ceil(size * 1.3)
       });
     }
+    const button = fitButton(buttonLabels, maxTextWidth);
+    if (button) rows.push({ button, gap: 12, height: BUTTON_HEIGHT });
 
     const totalOf = () => rows.reduce((sum, row) => sum + row.gap + row.height, 0);
     while (rows.length > 1 && totalOf() > h - 16) rows.pop();
@@ -300,9 +323,19 @@
       for (const row of rows) {
         y += row.gap;
         const mid = y + row.height / 2;
-        out += row.icon
-          ? drawIcon(kind, state, cx, mid, iconSize, pal)
-          : drawText(row.text, row.size, row.weight, row.color, cx, mid);
+        if (row.icon) {
+          out += drawIcon(kind, state, cx, mid, iconSize, pal);
+        } else if (row.button) {
+          out += drawButton(row.button, cx, mid, pal);
+          ctx.allAreas.push({
+            left: cx - row.button.width / 2 - BUTTON_SLOP,
+            right: cx + row.button.width / 2 + BUTTON_SLOP,
+            top: y - BUTTON_SLOP,
+            bottom: y + row.height + BUTTON_SLOP
+          });
+        } else {
+          out += drawText(row.text, row.size, row.weight, row.color, cx, mid);
+        }
         y += row.height;
       }
     }
@@ -337,14 +370,15 @@
   }
 
   /**
-   * Builds the placeholder SVG.
+   * Draws the placeholder. Returns its SVG markup and `allAreas`, the boxes (in viewBox units)
+   * where a tap means the "all images" button; empty when the button is not shown.
    *  - width/height: natural size, which drives layout wherever the page leaves a dimension auto.
    *  - boxWidth/boxHeight: the size the element is actually drawn at. It becomes the viewBox, so
    *    text and icons are drawn at 1:1 CSS pixels instead of being scaled with the box.
    *  - viewportHeight: the visible screen height, which spaces the labels of a tall box.
-   *  - text: { size, short, action, loading, retry } labels, already localized.
+   *  - text: { size, short, action, loading, retry, all, allShort } labels, already localized.
    */
-  function buildPlaceholderSvg(opts) {
+  function drawPlaceholder(opts) {
     const o = opts || {};
     const kind = o.kind === "video" ? "video" : "image";
     const state = o.state === "loading" || o.state === "error" ? o.state : "blocked";
@@ -358,11 +392,12 @@
     const radius = kind === "video" ? 0 : Math.min(8, w / 8, h / 8);
     const labels = o.text || {};
 
+    // What a tap does (or what is going on) is the strong line; the size is a detail beside it.
+    const size = { text: labels.size, strong: false };
     const lines =
       state === "error"
-        ? [labels.retry, labels.size]
-        : [labels.size, state === "loading" ? labels.loading : labels.action];
-    const [line1, line2] = lines.filter(Boolean);
+        ? [{ text: labels.retry, strong: true }, size]
+        : [size, { text: state === "loading" ? labels.loading : labels.action, strong: true }];
 
     const ctx = {
       w,
@@ -371,9 +406,11 @@
       kind,
       state,
       pal,
-      line1,
-      line2,
+      lines,
       shortText: labels.short || "",
+      buttonLabels:
+        kind === "image" && state !== "loading" ? [labels.all, labels.allShort].filter(Boolean) : [],
+      allAreas: [],
       viewportHeight: o.viewportHeight
     };
     let content = "";
@@ -381,7 +418,7 @@
     if (!content && w >= 44 && h >= 36) content = layoutCompact(ctx);
     if (!content) content = drawIcon(kind, state, cx, h / 2, clamp(Math.min(w, h) * 0.6, 6, 20), pal);
 
-    return (
+    const svg =
       `${SVG_HEAD} width="${num(iw)}" height="${num(ih)}" viewBox="0 0 ${num(w)} ${num(h)}" ` +
       `preserveAspectRatio="xMidYMid slice">` +
       `<defs><pattern id="s" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
@@ -391,12 +428,18 @@
       `rx="${num(Math.max(0, radius - 0.5))}" fill="url(#s)" ` +
       `stroke="${state === "loading" ? pal.accent : pal.border}"/>` +
       content +
-      `</svg>`
-    );
+      `</svg>`;
+    return { svg, allAreas: ctx.allAreas };
   }
 
-  function buildPlaceholderDataUrl(opts) {
-    return DATA_URL_PREFIX + encodeURIComponent(buildPlaceholderSvg(opts));
+  function buildPlaceholderSvg(opts) {
+    return drawPlaceholder(opts).svg;
+  }
+
+  /** The placeholder as a data: URL, with the button areas of drawPlaceholder(). */
+  function buildPlaceholder(opts) {
+    const { svg, allAreas } = drawPlaceholder(opts);
+    return { url: DATA_URL_PREFIX + encodeURIComponent(svg), allAreas };
   }
 
   function isPlaceholderUrl(url) {
@@ -414,7 +457,7 @@
     isDarkColor,
     estimateTextWidth,
     buildPlaceholderSvg,
-    buildPlaceholderDataUrl,
+    buildPlaceholder,
     isPlaceholderUrl
   };
 

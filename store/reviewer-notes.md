@@ -8,4 +8,4 @@ Permissions:
 
 No data leaves the device (data_collection_permissions: none). Images viewed in private windows are never written to storage.
 
-To test: open any page with large photos. Images over 50 KB become "Tap to load" placeholders; tap one to load it, or use "Load …" / "View all images" in the toolbar popup. "View all images" is also a button at the bottom left of pages with held-back images (closed shadow root, can be turned off in Settings). "View all images" opens `viewer/viewer.html` using an in-memory session from the background script; images are fetched only when viewed or requested, and private windows are never written to storage.
+To test: open any page with large photos. Images over 50 KB become "Tap to load" placeholders; tap one to load it, or use "Load …" in the toolbar popup. The "Load all images on this page" button drawn in each placeholder loads every held-back image of that page in place, and the ones that turn up later while scrolling.

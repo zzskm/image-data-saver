@@ -62,37 +62,6 @@
     "3gp": "video/3gpp"
   };
 
-  const EXT_BY_MIME = {
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/apng": "png",
-    "image/gif": "gif",
-    "image/webp": "webp",
-    "image/avif": "avif",
-    "image/heic": "heic",
-    "image/bmp": "bmp",
-    "image/svg+xml": "svg",
-    "image/x-icon": "ico",
-    "image/jxl": "jxl",
-    "video/mp4": "mp4",
-    "video/webm": "webm",
-    "video/quicktime": "mov",
-    "video/ogg": "ogv",
-    "video/x-matroska": "mkv",
-    "video/3gpp": "3gp"
-  };
-
-  const EQUIVALENT_EXTS = {
-    "image/jpeg": new Set(["jpg", "jpeg", "jpe", "jfif"]),
-    "image/png": new Set(["png", "apng"]),
-    "image/apng": new Set(["png", "apng"]),
-    "image/heic": new Set(["heic", "heif"]),
-    "video/mp4": new Set(["mp4", "m4v"])
-  };
-
-  const SERVER_SCRIPT_EXT_RE = /\.(php|phtml|asp|aspx|jsp|jspx|cgi|pl|do|action|ashx|axd|cfm)$/i;
-  const GENERIC_STEM_RE = /^(?:viewimage|getimage|getimg|image|img|photo|pic|file|download|proxy|attachment|media|showimage|fetch|index|default)$/i;
-
   function normalizeMimeType(rawMime) {
     if (!rawMime || typeof rawMime !== "string") return "";
     const cleaned = rawMime.split(";")[0].trim().toLowerCase();
@@ -293,11 +262,6 @@
     return "";
   }
 
-  function extensionForMime(mimeType) {
-    const normalized = normalizeMimeType(mimeType);
-    return normalized ? EXT_BY_MIME[normalized] || "" : "";
-  }
-
   /**
    * Resolves the canonical IANA MIME type for an image or video.
    * Magic bytes win over server headers so mislabeled files (e.g. "image/jpg" or
@@ -316,118 +280,6 @@
     return mimeFromUrl(url);
   }
 
-  function decodePercentSafe(value) {
-    try {
-      return decodeURIComponent(value);
-    } catch (_) {
-      return value;
-    }
-  }
-
-  function parseContentDispositionFilename(headerValue) {
-    if (!headerValue || typeof headerValue !== "string") return "";
-
-    // RFC 5987 extended parameter: filename*=UTF-8''percent-encoded
-    const extMatch = /filename\*\s*=\s*([^;]+)/i.exec(headerValue);
-    if (extMatch) {
-      let raw = extMatch[1].trim();
-      if (raw.startsWith('"') && raw.endsWith('"')) raw = raw.slice(1, -1);
-      const parts = raw.split("''");
-      const encoded = parts.length >= 2 ? parts.slice(1).join("''") : raw;
-      const decoded = decodePercentSafe(encoded.trim());
-      const cleaned = sanitizeFilename(decoded);
-      if (cleaned) return cleaned;
-    }
-
-    const plainMatch = /filename\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;\r\n]+))/i.exec(headerValue);
-    if (plainMatch) {
-      const raw = plainMatch[1] !== undefined ? plainMatch[1].replace(/\\(.)/g, "$1") : plainMatch[2];
-      const cleaned = sanitizeFilename(decodePercentSafe(raw.trim()));
-      if (cleaned) return cleaned;
-    }
-
-    return "";
-  }
-
-  function sanitizeFilename(name) {
-    if (!name || typeof name !== "string") return "";
-    // Keep only the basename (strip any directory components).
-    const base = name.split(/[/\\]/).pop() || "";
-    let cleaned = base
-      .replace(/[\x00-\x1f\x7f<>:"|?*]/g, "_")
-      .trim()
-      .replace(/^\.+/, "")
-      .replace(/[. ]+$/, "");
-    if (!cleaned || cleaned === "." || cleaned === "..") return "";
-    if (cleaned.length > 160) {
-      const dot = cleaned.lastIndexOf(".");
-      if (dot > 0 && cleaned.length - dot <= 10) {
-        const ext = cleaned.slice(dot);
-        cleaned = cleaned.slice(0, 160 - ext.length).replace(/[. ]+$/, "") + ext;
-      } else {
-        cleaned = cleaned.slice(0, 160).replace(/[. ]+$/, "");
-      }
-    }
-    return cleaned;
-  }
-
-  function extractUrlBasename(url) {
-    if (!url || typeof url !== "string") return "";
-    try {
-      const pathname = new URL(url).pathname;
-      const last = pathname.split("/").pop() || "";
-      if (!last) return "";
-      return sanitizeFilename(decodePercentSafe(last));
-    } catch (_) {
-      return "";
-    }
-  }
-
-  function splitStemAndExt(filename) {
-    const dot = filename.lastIndexOf(".");
-    if (dot <= 0) return { stem: filename, ext: "" };
-    const ext = filename.slice(dot + 1).toLowerCase();
-    if (!/^[a-z0-9]{1,8}$/.test(ext)) return { stem: filename, ext: "" };
-    return { stem: filename.slice(0, dot), ext };
-  }
-
-  function ensureExtensionForMime(filename, mimeType) {
-    const targetExt = extensionForMime(mimeType);
-    if (!targetExt) return filename;
-    const { stem, ext } = splitStemAndExt(filename);
-    const normalizedMime = normalizeMimeType(mimeType);
-    const equiv = EQUIVALENT_EXTS[normalizedMime];
-    if (ext && (ext === targetExt || (equiv && equiv.has(ext)))) {
-      return filename;
-    }
-    // Replace missing, generic (.bin/.tmp), server-script (.php), or mismatched extensions.
-    return `${stem || "image"}.${targetExt}`;
-  }
-
-  /**
-   * Builds a clean downloadable filename preserving the original name when available
-   * and guaranteeing the extension matches the actual media MIME type.
-   */
-  function deriveFilename({ url, finalUrl, contentDisposition, mimeType, fallbackStem } = {}) {
-    const fromHeader = parseContentDispositionFilename(contentDisposition);
-    if (fromHeader) {
-      return ensureExtensionForMime(fromHeader, mimeType);
-    }
-
-    const fallback = sanitizeFilename(fallbackStem || "image") || "image";
-    const candidates = [finalUrl, url];
-    for (const candidate of candidates) {
-      const base = extractUrlBasename(candidate);
-      if (!base) continue;
-      if (SERVER_SCRIPT_EXT_RE.test(base)) continue;
-      const { stem, ext } = splitStemAndExt(base);
-      if (!stem || (GENERIC_STEM_RE.test(stem) && !MIME_BY_EXT[ext])) continue;
-      return ensureExtensionForMime(base, mimeType);
-    }
-
-    return ensureExtensionForMime(fallback, mimeType);
-  }
-
   function ensureTypedBlob(blob, mimeType) {
     if (!blob || !mimeType) return blob;
     const normalized = normalizeMimeType(mimeType);
@@ -443,11 +295,7 @@
     normalizeMimeType,
     sniffMimeType,
     mimeFromUrl,
-    extensionForMime,
     resolveMediaMimeType,
-    parseContentDispositionFilename,
-    sanitizeFilename,
-    deriveFilename,
     ensureTypedBlob
   };
 

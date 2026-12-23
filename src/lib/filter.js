@@ -223,12 +223,12 @@
   }
 
   /**
-   * Entries of a srcset as { url, descriptor }, with url resolved against baseURI. Follows the
-   * HTML parsing rules, so commas inside URLs (e.g. w_400,h_300) are preserved.
+   * URLs of a srcset, resolved against baseURI. Follows the HTML parsing rules, so commas
+   * inside URLs (e.g. w_400,h_300) are preserved.
    */
-  function parseSrcset(srcset, baseURI) {
+  function parseSrcsetUrls(srcset, baseURI) {
     if (!srcset || typeof srcset !== "string") return [];
-    const results = [];
+    const results = new Set();
     let pos = 0;
     const len = srcset.length;
 
@@ -241,43 +241,21 @@
       const urlStart = pos;
       while (pos < len && !/\s/.test(srcset[pos])) pos++;
       let rawUrl = srcset.slice(urlStart, pos);
-      let descriptor = "";
 
       if (rawUrl.endsWith(",")) {
         rawUrl = rawUrl.replace(/,+$/, "");
       } else {
-        const start = pos;
+        // Skip the width or density descriptor
         while (pos < len && srcset[pos] !== ",") pos++;
-        descriptor = srcset.slice(start, pos).trim();
       }
 
       if (!rawUrl || rawUrl.startsWith("data:") || rawUrl.startsWith("blob:")) continue;
       try {
-        results.push({ url: new URL(rawUrl, baseURI).href, descriptor });
+        results.add(new URL(rawUrl, baseURI).href);
       } catch (_) {}
     }
 
-    return results;
-  }
-
-  function parseSrcsetUrls(srcset, baseURI) {
-    return Array.from(new Set(parseSrcset(srcset, baseURI).map((entry) => entry.url)));
-  }
-
-  /** The http(s) URL with the biggest width or density descriptor; the later one wins a tie. */
-  function largestSrcsetUrl(srcset, baseURI) {
-    let bestUrl = "";
-    let bestScore = -1;
-    for (const { url, descriptor } of parseSrcset(srcset, baseURI)) {
-      if (!/^https?:/.test(url)) continue;
-      const m = /^(\d+(?:\.\d+)?)([wx])$/i.exec(descriptor);
-      const score = !m ? 1 : parseFloat(m[1]) * (m[2].toLowerCase() === "x" ? 1000 : 1);
-      if (score >= bestScore) {
-        bestScore = score;
-        bestUrl = url;
-      }
-    }
-    return bestUrl;
+    return Array.from(results);
   }
 
   /**
@@ -343,7 +321,6 @@
     decideOnBeforeRequest,
     decideOnHeadersReceived,
     parseSrcsetUrls,
-    largestSrcsetUrl,
     referrerFor,
     lazySourceUrls
   };

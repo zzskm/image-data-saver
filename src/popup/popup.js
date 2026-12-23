@@ -13,7 +13,6 @@
   const heldDetail = document.getElementById("heldDetail");
   const toggleWhitelistBtn = document.getElementById("toggleWhitelistBtn");
   const loadAllBtn = document.getElementById("loadAllBtn");
-  const viewAllBtn = document.getElementById("viewAllBtn");
   const thresholdChips = document.querySelectorAll("#thresholdChips .chip");
   const cacheMeta = document.getElementById("cacheMeta");
   const clearCacheBtn = document.getElementById("clearCacheBtn");
@@ -23,13 +22,8 @@
 
   let activeTabId = -1;
   let activeHost = "";
-  let activeTabUrl = "";
-  let activeTabTitle = "";
-  let activeWindowId = -1;
-  let activeIncognito = false;
   let cacheBytes = 0;
   let loadAllBusy = false;
-  let viewAllBusy = false;
   let clearConfirmTimer = 0;
 
   // "5 images, 2 videos" in English, "画像 5 件、動画 2 件" in Japanese.
@@ -141,10 +135,6 @@
     const held = heldCounts(status);
     renderHeld(held, isWebPage);
     renderLoadAll(held, isWebPage, tabWhitelisted);
-    if (!viewAllBusy) {
-      viewAllBtn.disabled = !isWebPage;
-      viewAllBtn.textContent = t("popupViewAll");
-    }
 
     toggleWhitelistBtn.disabled = !activeHost;
     toggleWhitelistBtn.textContent = tabWhitelisted
@@ -169,7 +159,6 @@
     heldSummary.hidden = true;
     heldDetail.hidden = true;
     loadAllBtn.disabled = true;
-    viewAllBtn.disabled = true;
     toggleWhitelistBtn.disabled = true;
     thresholdChips.forEach((chip) => {
       chip.disabled = true;
@@ -193,12 +182,7 @@
       const tabs = await browser.tabs.query({ active: true, currentWindow: true });
       const activeTab = tabs && tabs[0];
       activeTabId = activeTab && typeof activeTab.id === "number" ? activeTab.id : -1;
-      activeTabUrl = (activeTab && activeTab.url) || "";
-      activeTabTitle = (activeTab && activeTab.title) || "";
-      activeWindowId =
-        activeTab && typeof activeTab.windowId === "number" ? activeTab.windowId : -1;
-      activeIncognito = Boolean(activeTab && activeTab.incognito);
-      const tabHost = activeTabUrl ? extractHostname(activeTabUrl) : "";
+      const tabHost = activeTab && activeTab.url ? extractHostname(activeTab.url) : "";
 
       const status = await browser.runtime.sendMessage({
         type: "GET_STATUS",
@@ -254,34 +238,6 @@
       loadAllBusy = false;
       await refresh();
     }, 1500);
-  });
-
-  viewAllBtn.addEventListener("click", async () => {
-    if (activeTabId < 0 || viewAllBusy) return;
-    viewAllBusy = true;
-    viewAllBtn.disabled = true;
-    try {
-      const res = await browser.runtime.sendMessage({
-        type: "OPEN_VIEWER_FOR_TAB",
-        tabId: activeTabId,
-        pageUrl: activeTabUrl,
-        pageTitle: activeTabTitle,
-        windowId: activeWindowId,
-        incognito: activeIncognito
-      });
-      if (res && res.ok) {
-        window.close();
-        return;
-      }
-      viewAllBtn.textContent = res && res.empty ? t("viewerEmptyShort") : t("popupReloadToRetry");
-    } catch (_) {
-      viewAllBtn.textContent = t("popupReloadToRetry");
-    }
-    setTimeout(() => {
-      viewAllBusy = false;
-      viewAllBtn.textContent = t("popupViewAll");
-      viewAllBtn.disabled = activeTabId < 0 || !activeHost;
-    }, 1800);
   });
 
   thresholdChips.forEach((chip) => {
